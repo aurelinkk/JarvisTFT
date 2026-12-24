@@ -35,7 +35,7 @@ try {
   await until(`version ${to} trouvée et téléchargée`, async () => { const { app } = await view(); if (app.state === "erreur" || app.state === "manuelle") throw new Error(app.message || app.state); return app.state === "prete" && app.next === to; });
   if (!(await page(`document.querySelector("header [data-act=appInstall]").innerText`)).includes(to)) throw new Error("Bouton d'installation absent");
   await page(`document.querySelector("header [data-act=appInstall]").click()`).catch(() => {});
-  await until(`fichiers remplacés par la version ${to}`, () => ps(`(Get-Item '${exe}').VersionInfo.ProductVersion`).startsWith(to));
+  await until(`fichiers remplacés par la version ${to}`, () => existsSync(exe) && ps(`(Get-Item '${exe}').VersionInfo.ProductVersion`).startsWith(to));
   await until("appli relancée toute seule", () => ps("@(Get-Process JarvisTFT -ErrorAction SilentlyContinue).Count") !== "0", 60);
   await sleep(3000); kill(); await sleep(2000); launch();
   const v = await until(`version ${to} en service`, async () => { const x = await view(); return x.app.version === to && x; }, 60);
