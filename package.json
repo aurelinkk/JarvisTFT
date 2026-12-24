@@ -1,7 +1,7 @@
 {
   "name": "jarvis-tft",
   "productName": "JarvisTFT",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Assistant TFT : compos méta, lecture de la boutique, overlay et analyse d'après-partie.",
   "main": "dist/main.js",
   "private": true,

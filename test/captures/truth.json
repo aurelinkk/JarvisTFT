@@ -1,47 +1,43 @@
 [
  {
-  "f": "1080_LiberationSans_0.png",
+  "f": "1080_30_en_neutre_0.png",
+  "nom": "1080p fenêtré en fond neutre",
   "shop": [
-   "Ahri",
-   "Akali",
-   "Alistar",
-   "Alune",
-   "Amumu"
+   "DA_19_Ahri",
+   "DA_Bard19",
+   "DA_Evelynn19",
+   "DA_Janna19",
+   "DA_Kennen19"
   ],
-  "gold": 0,
+  "gold": 7,
   "level": 3,
   "round": "2-1",
-  "font": "Liberation Sans",
-  "H": 1080
+  "traits": {
+   "DA_Seraphine19_IndieTrait": 1,
+   "DA_Seraphine19_RisingStarTrait": 4,
+   "DA_Seraphine19_SuperstarTrait": 1,
+   "DA_Arcanist19": 4
+  }
  },
  {
-  "f": "1080_LiberationSans_35.png",
+  "f": "1080_30_en_neutre_1.png",
+  "nom": "1080p fenêtré en fond neutre",
   "shop": [
-   "Kayn",
-   "Kennen",
-   "Kobuko",
-   "K'Santé",
-   "Lee Sin"
+   "DA_Lux19",
+   "DA_Olaf19",
+   "DA_Seraphine19_Indie",
+   "DA_Teemo19",
+   "DA_Wukong19"
   ],
-  "gold": 45,
-  "level": 10,
-  "round": "4-1",
-  "font": "Liberation Sans",
-  "H": 1080
- },
- {
-  "f": "1440_LiberationSans_0.png",
-  "shop": [
-   "Ahri",
-   "Alune",
-   "Aphelios",
-   "Bard",
-   "Briar"
-  ],
-  "gold": 0,
-  "level": 3,
-  "round": "2-1",
-  "font": "Liberation Sans",
-  "H": 1440
+  "gold": 40,
+  "level": 4,
+  "round": "3-2",
+  "traits": {
+   "DA_DemonVision19": 2,
+   "DA_EDM19": 5,
+   "DA_Encore19": 2,
+   "DA_Frontman19": 5,
+   "DA_GlitterBomb19": 2
+  }
  }
 ]

@@ -1,4 +1,4 @@
-import type { Augment, Board, Comp, Item, Meta, Unit } from "./types";
+import type { Augment, Board, Comp, Item, Lang, Meta, Trait, Unit } from "./types";
 
 const API = "https://api-hc.metatft.com/tft-comps-api";
 const LOOKUPS = "https://data.metatft.com/lookups";
@@ -8,7 +8,7 @@ const list = (x: Any): Any[] => (Array.isArray(x) ? x : Object.values(x ?? {}));
 const NOT_BUYABLE = /BaronNashor(19)?_|Tibbers|BlueGolem|Dummy|GoldenEgg/;
 
 /** Regroupe les variantes d'un même champion (« Akali », « Nidalee » en forme de puma…) sous un seul identifiant. */
-export function canonicalUnits(raw: Any): { units: Record<string, Unit>; canon: Record<string, string> } {
+export function canonicalUnits(raw: Any, en: Map<string, string>): { units: Record<string, Unit>; canon: Record<string, string> } {
   const units: Record<string, Unit> = {}, canon: Record<string, string> = {}, byName = new Map<string, string>();
   const all = list(raw.units).filter((u) => u.name && u.cost > 0 && !NOT_BUYABLE.test(u.apiName));
   all.sort((a, b) => Number(b.apiName.startsWith("DA_")) - Number(a.apiName.startsWith("DA_")));
@@ -21,19 +21,31 @@ export function canonicalUnits(raw: Any): { units: Record<string, Unit>; canon: 
       continue;
     }
     byName.set(u.name, id);
-    units[id] = { id, name: u.name, cost: u.cost, traits: [...(u.traitApiNames ?? [])] };
+    units[id] = { id, name: u.name, alt: en.get(id) ?? u.name, cost: u.cost, traits: [...(u.traitApiNames ?? [])] };
   }
   return { units, canon };
 }
 
-export function buildMeta(lookup: Any, compsData: Any, details: Record<string, Any>, now: number): Meta {
-  const { units, canon } = canonicalUnits(lookup);
+/** Affiche les noms dans la langue du jeu. */
+export function localize(m: Meta, lang: Lang): Meta {
+  if (m.lang === lang) return m;
+  const swap = <T extends { name: string; alt: string }>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).map(([k, x]) => [k, { ...x, name: x.alt, alt: x.name }]));
+  const out: Meta = { ...m, lang, units: swap(m.units), items: swap(m.items), augments: swap(m.augments), traits: swap(m.traits) };
+  out.comps = m.comps.map((c) => ({ ...c, name: compName(c.label, out) }));
+  return out;
+}
+const compName = (label: string[], m: Pick<Meta, "traits" | "units">) => [...new Set(label.map((x) => m.traits[x]?.name ?? m.units[x]?.name).filter(Boolean))].join(" · ");
+
+export function buildMeta(lookup: Any, lookupEn: Any, compsData: Any, details: Record<string, Any>, now: number): Meta {
+  const en = new Map<string, string>();
+  for (const k of ["units", "items", "augments", "traits"]) for (const x of list(lookupEn[k])) if (x.name) en.set(x.apiName, x.name);
+  const { units, canon } = canonicalUnits(lookup, en);
   const items: Record<string, Item> = {};
-  for (const i of list(lookup.items)) if (i.name && i.name !== "") items[i.apiName] = { id: i.apiName, name: i.name, recipe: i.composition ?? [] };
+  for (const i of list(lookup.items)) if (i.name && i.name !== "") items[i.apiName] = { id: i.apiName, name: i.name, alt: en.get(i.apiName) ?? i.name, recipe: i.composition ?? [] };
   const augments: Record<string, Augment> = {};
-  for (const a of list(lookup.augments)) if (a.name) augments[a.apiName] = { id: a.apiName, name: a.name, traits: a.associatedTraits ?? [] };
-  const traits: Record<string, string> = {};
-  for (const t of list(lookup.traits)) if (t.name) traits[t.apiName] = t.name;
+  for (const a of list(lookup.augments)) if (a.name) augments[a.apiName] = { id: a.apiName, name: a.name, alt: en.get(a.apiName) ?? a.name, traits: a.associatedTraits ?? [] };
+  const traits: Record<string, Trait> = {};
+  for (const t of list(lookup.traits)) if (t.name) traits[t.apiName] = { id: t.apiName, name: t.name, alt: en.get(t.apiName) ?? t.name };
 
   const ids = (s: string, sep: RegExp) => [...new Set(s.split(sep).map((x) => canon[x.trim()]).filter((x): x is string => !!x))];
   const boards = (raw: Any, key: string, max: number): Record<string, Board[]> => {
@@ -86,9 +98,10 @@ export function buildMeta(lookup: Any, compsData: Any, details: Record<string, A
       const top = [...(p.positions ?? [])].sort((a, b) => b.count - a.count)[0];
       if (top && canon[u]) cells[canon[u]!] ??= Number(String(top.cell).replace("cell_", ""));
     }
-    const label = (c.name_string as string).split(",").map((s) => s.trim()).map((s) => traits[s] ?? units[canon[s] ?? ""]?.name).filter(Boolean);
+    const label = (c.name_string as string).split(",").map((s) => s.trim()).map((s) => (traits[s] ? s : canon[s] ?? "")).filter(Boolean);
+    if (!label.length) label.push(...compUnits.slice(0, 2).map((u) => u.id));
     comps.push({
-      id, name: [...new Set(label)].join(" · ") || compUnits.slice(0, 2).map((u) => units[u.id]!.name).join(" · "),
+      id, name: compName(label, { traits, units }), label,
       style: styleName(c.levelling), avg: c.overall.avg, count: c.overall.count, trend: c.diff_place ?? 0,
       units: compUnits,
       traits: (c.traits_string as string).split(",").map((t) => /^(.*)_(\d+)$/.exec(t.trim())).filter((m) => !!m).map((m) => ({ id: m![1]!, tier: Number(m![2]) })),
@@ -98,7 +111,7 @@ export function buildMeta(lookup: Any, compsData: Any, details: Record<string, A
     });
   }
   comps.sort((a, b) => a.avg - b.avg);
-  return { format: 1, set: data.tft_set, updatedAt: compsData.updated ?? now, fetchedAt: now, units, items, augments, traits, comps };
+  return { format: 2, lang: "fr", set: data.tft_set, updatedAt: compsData.updated ?? now, fetchedAt: now, units, items, augments, traits, comps };
 }
 const styleName = (s: string | undefined) => { const m = /^lvl (\d+)$/.exec(s ?? ""); return m ? `Reroll niv. ${m[1]}` : s ?? "Standard"; };
 const round = (x: number, n: number) => Math.round(x * 10 ** n) / 10 ** n;
@@ -119,7 +132,7 @@ export async function fetchMeta(get: (url: string) => Promise<Any>, now = Date.n
   const comps = await get(`${API}/comps_data`);
   const data = comps?.results?.data;
   if (!data?.cluster_details) throw new Error("Format MetaTFT inattendu : liste des compos absente");
-  const lookup = await get(`${LOOKUPS}/${data.tft_set}_latest_fr_fr.json`);
+  const [lookup, lookupEn] = await Promise.all(["fr_fr", "en_us"].map((l) => get(`${LOOKUPS}/${data.tft_set}_latest_${l}.json`)));
   const ids = Object.keys(data.cluster_details), details: Record<string, Any> = {};
   let next = 0, done = 0, failed = 0;
   await Promise.all(Array.from({ length: 4 }, async () => {
@@ -130,7 +143,7 @@ export async function fetchMeta(get: (url: string) => Promise<Any>, now = Date.n
     }
   }));
   if (failed > ids.length / 5) throw new Error(`${failed} compos sur ${ids.length} n'ont pas pu être téléchargées`);
-  const meta = buildMeta(lookup, comps, details, now);
+  const meta = buildMeta(lookup, lookupEn, comps, details, now);
   const pb = checkMeta(meta);
   if (pb.length) throw new Error(`Données refusées : ${pb.join(", ")}`);
   return meta;

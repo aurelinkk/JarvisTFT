@@ -1,4 +1,4 @@
-import type { Bridge, Command, History, LiveRow, Shot, View } from "../core/bridge";
+import type { Bridge, Check, Command, History, LiveRow, Shot, View } from "../core/bridge";
 import type { Comp, Meta } from "../core/types";
 import { keyItems } from "../core/score";
 import { search } from "../core/names";
@@ -6,7 +6,7 @@ import { starOf } from "../core/rules";
 import { zoneList, type Zone, type Zones } from "../core/scan";
 
 const jarvis = (window as unknown as { jarvis: Bridge }).jarvis, isOverlay = new URLSearchParams(location.search).has("overlay");
-let meta: Meta, v: View, tab = "partie", sel: string | null = null, filter = "", styleF = "", hist: History | null = null, shots: Shot[] = [], shotI = 0, calI = 0, zones: Zones | null = null, calMsg = "", adding = false;
+let meta: Meta, v: View, tab = "partie", sel: string | null = null, filter = "", styleF = "", hist: History | null = null, shots: Shot[] = [], shotI = 0, calI = 0, zones: Zones | null = null, calMsg = "", adding = false, checks: Check | null = null, manual = false;
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s);
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const num = (x: number) => x.toFixed(2).replace(".", ","), pct = (x: number) => `${Math.round(x * 100)} %`;
@@ -14,12 +14,13 @@ const send = (c: Command) => jarvis.send(c);
 const comp = (id: string) => meta.comps.find((c) => c.id === id);
 const PARTS: [string, string][] = [["BFSword", "BF"], ["RecurveBow", "Arc"], ["NeedlesslyLargeRod", "Baguette"], ["TearOfTheGoddess", "Larme"], ["ChainVest", "Cotte"], ["NegatronCloak", "Négatron"], ["GiantsBelt", "Ceinture"], ["SparringGloves", "Gants"], ["Spatula", "Spatule"], ["FryingPan", "Poêle"]];
 
-const PORTRAIT: Record<string, string> = { "Kai'Sa": "Kaisa", "K'Santé": "KSante", "Renata Glasc": "Renata", Wukong: "MonkeyKing", "Dr. Mundo": "DrMundo", "Nunu et Willump": "Nunu", "Zoé": "Zoe", "Séraphine": "Seraphine", "Lee Sin": "LeeSin", "Miss Fortune": "MissFortune", "Twisted Fate": "TwistedFate" };
-const NO_PIC = new Set(["Baron Nashor", "Kobuko", "Smeech", "Alune", "Locke", "La Bête qui dévore toute chanson"]);
+const PORTRAIT: Record<string, string> = { RenataGlasc: "Renata", Wukong: "MonkeyKing" }, NO_PIC = new Set(["BaronNashor", "Kobuko", "Smeech", "Alune", "Locke"]);
+/** Clé du portrait chez Riot, tirée de l'identifiant : ne dépend pas de la langue affichée. */
+const portrait = (id: string) => { const k = id.replace(/^(DA|TFT\d*)_/, "").replace(/^19_/, "").replace(/(KDA)?19.*$|_.*$/, ""); return PORTRAIT[k] ?? k; };
 function pic(id: string, cls = "") {
   const u = meta.units[id]; if (!u) return "";
   const have = v.state.owned[id] ? " have" : "";
-  return `<span class="pic ${cls}${have}" style="--c:var(--c${u.cost})" title="${esc(u.name)}">${esc(u.name.slice(0, 2))}${NO_PIC.has(u.name) ? "" : `<img alt="" src="https://ddragon.leagueoflegends.com/cdn/16.24.1/img/champion/${PORTRAIT[u.name] ?? u.name}.png">`}</span>`;
+  return `<span class="pic ${cls}${have}" style="--c:var(--c${u.cost})" title="${esc(u.name)}">${esc(u.name.slice(0, 2))}${NO_PIC.has(portrait(u.id)) ? "" : `<img alt="" src="https://ddragon.leagueoflegends.com/cdn/16.24.1/img/champion/${portrait(u.id)}.png">`}</span>`;
 }
 document.addEventListener("error", (e) => { if (e.target instanceof HTMLImageElement && e.target.closest(".pic")) e.target.remove(); }, true);
 
@@ -46,7 +47,7 @@ function partie() {
   return `<div class="live"><div>
   <section><div class="row"><label>Round <input id="round" value="${s.round}" style="width:62px"></label><label>Niveau <input id="level" type="number" min="1" max="10" value="${s.level}"></label><label>Or <input id="gold" type="number" min="0" value="${s.gold}"></label></div>
   <p class="gap row" style="margin-top:12px"><button class="${v.scan.on ? "" : "main"}" data-act="scan">${v.scan.on ? "Arrêter la lecture" : "Lire l'écran"}</button><button data-act="overlay">${v.overlay.visible ? "Masquer l'overlay" : "Afficher l'overlay"}</button><span class="dim">${esc(v.scan.status)}</span></p>
-  ${v.scan.on && !v.scan.calibrated ? `<p class="hot">Zones par défaut : fais la calibration dans Réglages.</p>` : ""}</section>
+  ${v.scan.on && !v.scan.ok ? `<p class="hot">Si ça dure, ouvre Réglages puis « Vérifier la lecture ».</p>` : ""}${Object.keys(s.traits).length ? `<p style="margin-top:8px"><span class="dim">Traits lus :</span> ${Object.entries(s.traits).map(([t, n]) => `${n} ${esc(meta.traits[t]?.name)}`).join(", ")}</p>` : ""}</section>
   <section><h2>Boutique</h2><div class="shop">${s.shop.map((id, i) => { const c = v.live.shop.find((x) => x.slot === i), u = id ? meta.units[id] : null; return u && c ? `<button class="slot ${c.makesStar ? "star" : ""}" style="--c:var(--c${u.cost})" data-buy="${i}" title="Cliquer : acheté"><b>${esc(u.name)}</b><small>${c.makesStar ? `${c.makesStar}★ possible` : c.topComps.length ? `${c.topComps.length} de ton top 5` : `${c.comps} compos`}${c.owned ? `, ${c.owned} déjà` : ""}</small></button>` : `<div class="slot"><small>vide</small></div>`; }).join("")}</div><div class="gap" style="margin-top:8px">${finder("shop", "Ajouter à la boutique à la main")}</div></section>
   <section><h2>Mes champions</h2>${finder("own", "Drop, box ou achat : tape un nom (ex. malz) puis Entrée")}<div class="chips" style="margin-top:8px">${Object.entries(s.owned).sort((a, b) => (meta.units[b[0]]?.cost ?? 0) - (meta.units[a[0]]?.cost ?? 0)).map(([id, n]) => `<span class="chip" style="--c:var(--c${meta.units[id]?.cost})">${pic(id)}${esc(meta.units[id]?.name)} <span class="stars">${"★".repeat(starOf(n))}</span><span class="dim">×${n}</span><button data-own="${id}" data-d="-1" aria-label="Retirer">−</button><button data-own="${id}" data-d="1" aria-label="Ajouter">+</button></span>`).join("")}</div></section>
   <section><h2>Composants</h2><div class="parts">${PARTS.map(([id, n]) => { const k = s.components.filter((c) => c === `DA_Component_${id}`).length; return `<button data-part="DA_Component_${id}" class="${k ? "on" : ""}" title="Clic : ajouter. Clic droit : retirer">${n}${k ? ` ×${k}` : ""}</button>`; }).join("")}</div>
@@ -84,15 +85,16 @@ function analyse() {
 }
 function reglages() {
   const s = shots[shotI], zl = zones ? zoneList(zones) : [];
-  return `<section><h2>Données</h2><p>${esc(v.data.set)}, ${v.data.comps} compos, téléchargées le ${new Date(v.data.fetchedAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}. Mise à jour automatique une fois par jour.</p><p class="row" style="margin-top:8px"><button data-act="refresh">Mettre à jour maintenant</button><span class="dim">${esc(v.data.status)}</span></p></section>
-  <section><h2>Calibration de la lecture</h2><p class="dim">Mets TFT en fenêtré sans bordure, boutique ouverte, puis prends une capture. Trace ensuite chaque rectangle au plus près du texte, dans l'ordre demandé.</p><p class="row" style="margin-top:8px"><button class="main" data-act="shot">Capturer dans 4 secondes</button>${shots.length > 1 ? shots.map((_, i) => `<button data-shot="${i}">Écran ${i + 1}</button>`).join("") : ""}${s ? `<button data-act="test">Tester</button><button data-act="savez">Enregistrer</button>` : ""}<span>${esc(calMsg)}</span></p>
-  ${s ? `<p style="margin:10px 0"><b>${calI < zl.length ? `Trace : ${esc(zl[calI]!.label)}` : "Toutes les zones sont tracées"}</b> <span class="row" style="margin-top:6px">${zl.map((z, i) => `<button data-zone="${i}" ${i === calI ? 'class="main"' : ""}>${esc(z.label)}</button>`).join("")}</span></p><div class="cal"><img src="${s.image}" alt="Capture" draggable="false">${zl.map((z, i) => `<div class="${i === calI ? "cur" : ""}" style="left:${z.zone.x * 100}%;top:${z.zone.y * 100}%;width:${z.zone.w * 100}%;height:${z.zone.h * 100}%"></div>`).join("")}</div>` : ""}</section>
+  return `<section><h2>Données</h2><p>${esc(v.data.set)}, ${v.data.comps} compos, téléchargées le ${new Date(v.data.fetchedAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}. Mise à jour automatique une fois par jour.</p><p class="row" style="margin-top:8px"><button data-act="refresh">Mettre à jour maintenant</button><label>Noms affichés <select id="lang"><option value="en" ${v.lang === "en" ? "selected" : ""}>comme dans le jeu en anglais</option><option value="fr" ${v.lang === "fr" ? "selected" : ""}>comme dans le jeu en français</option></select></label><span class="dim">${esc(v.data.status)}</span></p></section>
+  <section><h2>Lecture de l'écran</h2><p class="dim">${v.scan.manual ? "Zones réglées à la main." : "Les zones sont trouvées toutes seules, sur n'importe lequel de tes écrans. Rien à régler."} Pour contrôler : clique, puis affiche TFT avec la boutique ouverte.</p><p class="row" style="margin-top:8px"><button class="main" data-act="shot">Vérifier la lecture</button>${shots.length > 1 ? shots.map((_, i) => `<button data-shot="${i}" ${i === shotI ? 'class="on"' : ""}>Écran ${i + 1}</button>`).join("") : ""}${v.scan.manual ? `<button data-act="autoz">Revenir au réglage automatique</button>` : ""}<span>${esc(calMsg)}</span></p>
+  ${checks ? `<table class="gap" id="check" style="max-width:820px"><tr><th>Zone</th><th>Extrait</th><th>Texte brut</th><th>Compris</th></tr>${checks.rows.map((r) => `<tr><td>${esc(r.label)}</td><td><img src="${r.image}" alt="" style="height:26px;display:block"></td><td class="dim">${esc(r.raw || "–")}</td><td class="${r.value === "?" ? "hot" : "ok"}">${esc(r.value)}</td></tr>`).join("")}</table>` : ""}
+  ${s ? `<p class="gap"><button data-act="manual">${manual ? "Fermer le réglage à la main" : "Les extraits sont décalés ? Régler à la main"}</button></p>${manual ? `<p style="margin:10px 0"><b>${calI < zl.length ? `Trace : ${esc(zl[calI]!.label)}` : "Toutes les zones sont tracées"}</b>. Pour un nom, prends toute la bande jusqu'à la pièce, pas seulement le nom affiché.<span class="row" style="margin-top:6px">${zl.map((z, i) => `<button data-zone="${i}" ${i === calI ? 'class="main"' : ""}>${esc(z.label)}</button>`).join("")}<button data-act="test">Tester</button><button data-act="savez">Enregistrer</button></span></p><div class="cal"><img src="${s.image}" alt="Capture" draggable="false">${zl.map((z, i) => `<div class="${i === calI ? "cur" : ""}" style="left:${z.zone.x * 100}%;top:${z.zone.y * 100}%;width:${z.zone.w * 100}%;height:${z.zone.h * 100}%"></div>`).join("")}</div>` : ""}` : ""}</section>
   <section><h2>Raccourcis en partie</h2><table style="max-width:560px"><tr><td>Ctrl + Maj + J</td><td>Afficher ou masquer l'overlay</td></tr><tr><td>Ctrl + Maj + K</td><td>Laisser passer les clics à travers l'overlay</td></tr><tr><td>Ctrl + Maj + L</td><td>Épingler la compo suivante du top 5</td></tr><tr><td>Ctrl + Maj + S</td><td>Démarrer ou arrêter la lecture</td></tr></table></section>
   <section><h2>À savoir</h2><p class="dim" style="max-width:70ch">JarvisTFT lit l'image de ton écran. Il ne lit pas la mémoire du jeu et ne clique jamais à ta place. Les règles de Riot pour TFT refusent les applis qui adaptent leurs suggestions à la partie en cours : utiliser la lecture en direct en classé se fait à tes risques. JarvisTFT n'est ni approuvé ni soutenu par Riot Games.</p></section>`;
 }
 function overlayView() {
   const s = v.state;
-  return `<div class="ovl"><div class="top"><b>${s.round}</b><span>niv. ${s.level}</span><span>${s.gold} or</span><span class="grow"></span>${v.overlay.locked ? `<span class="dim">clics ignorés</span>` : `<button data-act="add">+ drop</button>`}</div><div class="body">${adding ? finder("own", "Nom du champion, puis Entrée") : ""}${signals(3)}${plan()}<div style="margin-top:4px">${v.live.ranked.slice(0, 5).map((r, i) => row(r, i, true)).join("")}</div></div></div>`;
+  return `<div class="ovl"><div class="top"><b>${s.round}</b><span>niv. ${s.level}</span><span>${s.gold} or</span><span class="grow ${v.scan.ok ? "ok" : "hot"}">${v.scan.on ? (v.scan.ok ? "" : "TFT non lu") : "lecture arrêtée"}</span>${v.overlay.locked ? `<span class="dim">clics ignorés</span>` : `<button data-act="add">+ drop</button>`}</div><div class="body">${adding ? finder("own", "Nom du champion, puis Entrée") : ""}${signals(3)}${plan()}<div style="margin-top:4px">${v.live.ranked.slice(0, 5).map((r, i) => row(r, i, true)).join("")}</div></div></div>`;
 }
 
 /** Redessine en gardant le champ actif, son texte et la position de défilement. */
@@ -120,9 +122,20 @@ async function act(a: string) {
   else if (a === "refresh") send({ type: "refresh" });
   else if (a === "add") { adding = !adding; send({ type: "overlayFocus", on: adding }); draw(); $("#f-own")?.focus(); }
   else if (a === "end") { const p = Number($<HTMLSelectElement>("#place")!.value); send({ type: "endGame", placement: p || null }); await go("analyse"); }
-  else if (a === "shot") { for (let i = 4; i > 0; i--) { calMsg = `Passe sur TFT… ${i}`; draw(); await new Promise((r) => setTimeout(r, 1000)); } try { shots = await jarvis.capture(); shotI = 0; zones = shots[0] ? structuredClone(shots[0].zones) : null; calI = 0; calMsg = shots.length ? "Capture prise" : "Capture impossible"; } catch (e) { calMsg = `Capture impossible : ${(e as Error).message}`; } draw(); }
-  else if (a === "test" && zones) { calMsg = "Lecture…"; draw(); try { const f = await jarvis.testZones(shots[shotI]!.displayId, zones); calMsg = `Round ${f.round ?? "?"}, niveau ${f.level ?? "?"}, or ${f.gold ?? "?"}, boutique : ${f.shop?.map((s) => (s === null ? "vide" : s === "?" ? "?" : meta.units[s]?.name)).join(", ") ?? "non lue"}`; } catch (e) { calMsg = (e as Error).message; } draw(); }
+  else if (a === "shot") {
+    checks = null;
+    for (let i = 4; i > 0; i--) { calMsg = `Affiche TFT… ${i}`; draw(); await new Promise((r) => setTimeout(r, 1000)); }
+    try {
+      shots = await jarvis.capture(); calMsg = "Lecture…"; draw();
+      let best = -1;
+      for (const [i, s] of shots.entries()) { const c = await jarvis.check(s.displayId, s.zones); if (c.score > best) { best = c.score; checks = c; shotI = i; } }
+      zones = structuredClone(shots[shotI]!.zones); calI = 0; calMsg = best >= 3 ? "TFT reconnu" : "TFT non reconnu sur cette capture";
+    } catch (e) { calMsg = `Vérification impossible : ${(e as Error).message}`; }
+    draw();
+  } else if (a === "test" && zones) { try { checks = await jarvis.check(shots[shotI]!.displayId, zones); calMsg = "Capture relue"; } catch (e) { calMsg = (e as Error).message; } draw(); }
+  else if (a === "manual") { manual = !manual; draw(); }
   else if (a === "savez" && zones) { send({ type: "zones", zones, displayId: shots[shotI]!.displayId }); calMsg = "Zones enregistrées"; draw(); }
+  else if (a === "autoz") { send({ type: "zones", zones: null, displayId: "" }); calMsg = ""; draw(); }
 }
 document.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tab],[data-act],[data-pin],[data-sel],[data-buy],[data-own],[data-part],[data-item],[data-aug],[data-pick],[data-del],[data-shot],[data-zone]"); if (!b) return;
@@ -133,14 +146,14 @@ document.addEventListener("click", (e) => {
   else if (d.own) send({ type: "own", id: d.own, delta: Number(d.d) }); else if (d.part) send({ type: "component", id: d.part, delta: 1 });
   else if (d.item) send({ type: "item", id: d.item, delta: -1 }); else if (d.aug) send({ type: "augment", id: d.aug, on: false });
   else if (d.pick) pick(d.pick, d.id!); else if (d.del) { send({ type: "deleteGame", id: d.del }); void go("analyse"); }
-  else if (d.shot) { shotI = Number(d.shot); draw(); } else if (d.zone) { calI = Number(d.zone); draw(); }
+  else if (d.shot) { shotI = Number(d.shot); zones = structuredClone(shots[shotI]!.zones); void act("test"); } else if (d.zone) { calI = Number(d.zone); draw(); }
 });
 document.addEventListener("contextmenu", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-part]"); if (b) { e.preventDefault(); send({ type: "component", id: b.dataset.part!, delta: -1 }); } });
 document.addEventListener("input", (e) => { const i = e.target as HTMLInputElement; if (i.dataset.find) results(i); else if (i.id === "filter") { filter = i.value; draw(); } });
 document.addEventListener("keydown", (e) => { const i = e.target as HTMLInputElement; if (e.key === "Enter" && i.dataset?.find) { const f = search(i.value, pool(i.dataset.find), 1)[0]; if (f) pick(i.dataset.find, f.id); } else if (e.key === "Escape" && adding) { adding = false; send({ type: "overlayFocus", on: false }); draw(); } });
 document.addEventListener("change", (e) => {
   const i = e.target as HTMLInputElement;
-  if (i.id === "style") { styleF = i.value; draw(); } else if (i.id === "round") send({ type: "set", round: i.value }); else if (i.id === "level") send({ type: "set", level: Number(i.value) }); else if (i.id === "gold") send({ type: "set", gold: Number(i.value) });
+  if (i.id === "lang") send({ type: "lang", lang: i.value as "fr" | "en" }); else if (i.id === "style") { styleF = i.value; draw(); } else if (i.id === "round") send({ type: "set", round: i.value }); else if (i.id === "level") send({ type: "set", level: Number(i.value) }); else if (i.id === "gold") send({ type: "set", gold: Number(i.value) });
   else if (i.dataset.place) { if (i.value) { send({ type: "placement", id: i.dataset.place, placement: Number(i.value) }); void go("analyse"); } }
 });
 let from: { x: number; y: number } | null = null;

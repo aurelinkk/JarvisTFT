@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkMeta } from "../src/core/meta";
+import { checkMeta, localize } from "../src/core/meta";
 import { computeLive, planFor, usualLevel } from "../src/core/live";
 import { buildModel, keyItems, rankComps, readyItems } from "../src/core/score";
 import { hitChance, interest, SHOP_ODDS, starOf } from "../src/core/rules";
+import { parseTrait } from "../src/core/scan";
 import { matchUnit, plain, search } from "../src/core/names";
 import { Tracker, type Frame } from "../src/core/tracker";
 import { analyse, logRound, trends, type GameLog } from "../src/core/report";
@@ -27,6 +28,18 @@ describe("données", () => {
   it("n'ont qu'un identifiant par nom de champion", () => {
     const n = Object.values(meta.units).map((u) => u.name);
     expect(new Set(n).size).toBe(n.length);
+  });
+});
+
+describe("langue du jeu", () => {
+  const en = localize(meta, "en"), named = (m: Meta, k: string) => m.comps.find((c) => c.label.includes(k))!.name;
+  it("affiche les noms du client anglais, et revient au français", () => {
+    expect(named(meta, "DA_OceanSong19")).toMatch(/Fête à la piscine/); expect(named(en, "DA_OceanSong19")).toMatch(/Beach Pop/);
+    expect(localize(en, "fr").comps.map((c) => c.name)).toEqual(meta.comps.map((c) => c.name));
+  });
+  it("lit et cherche dans les deux langues", () => {
+    for (const m of [meta, en]) { expect(matchUnit("Nunu & Willump", m)).toBe(id("Nunu et Willump")); expect(parseTrait("Beach Pop", m)).toBe("DA_OceanSong19"); expect(parseTrait("Fête à la piscine", m)).toBe("DA_OceanSong19"); }
+    expect(search("infinity edge", Object.values(meta.items))[0]!.id).toBe("DA_InfinityEdge");
   });
 });
 
@@ -71,6 +84,10 @@ describe("classement en direct", () => {
     const mean = (st: GameState) => { const r = rankComps(st, meta, model); return users.reduce((s, c) => s + r.findIndex((x) => x.comp.id === c), 0) / users.length; };
     expect(mean({ ...base, owned: { ...base.owned, [m]: 1 } })).toBeLessThan(mean(base));
   });
+  it("les traits lus à l'écran suffisent à orienter une partie prise en route", () => {
+    const r = rankComps(state({ round: "4-6", level: 8, traits: { DA_Pentakill19: 5, DA_Juggernaut19: 2 } }), meta, model);
+    expect(r[0]!.comp.traits.some((t) => t.id === "DA_Pentakill19")).toBe(true);
+  });
   it("classe toutes les compos, sans exception", () => expect(rankComps(state({}), meta, model)).toHaveLength(meta.comps.length));
   it("les composants comptent sans être utilisés deux fois", () => {
     const c = meta.comps.find((c) => keyItems(c).length >= 3)!, k = keyItems(c)[0]!, r = meta.items[k.item]!.recipe;
@@ -83,7 +100,7 @@ describe("classement en direct", () => {
     const c = meta.comps.find((c) => c.traits.some((x) => a.traits.includes(x.id)))!;
     expect(score(state({ augments: [a.id] }))[c.id]!).toBeGreaterThan(score(state({}))[c.id]!);
   });
-  it("ne donne aucune statistique d'augment", () => { for (const a of Object.values(meta.augments)) expect(Object.keys(a).sort()).toEqual(["id", "name", "traits"]); });
+  it("ne donne aucune statistique d'augment", () => { for (const a of Object.values(meta.augments)) expect(Object.keys(a).sort()).toEqual(["alt", "id", "name", "traits"]); });
   it("le plan suit le round", () => {
     const c = meta.comps.find((c) => c.style === "Fast 8")!;
     expect(usualLevel(c, "2-1") ?? 0).toBeLessThan(usualLevel(c, "5-1")!);
@@ -132,6 +149,20 @@ describe("suivi des achats", () => {
     const st = state({ round: "3-2", level: 6, gold: 30 }), t = new Tracker(meta);
     t.apply(st, { round: "3-3", level: 6, gold: 30, shop: null }); expect(st.round).toBe("3-2");
     run(st, { round: "9-9" }); expect(st.round).toBe("3-2");
+  });
+  it("rejoint une partie déjà commencée", () => {
+    const st = state({}); run(st, { round: "4-6", level: 8, gold: 40, shop: [v, j, k, j, k] });
+    expect([st.round, st.level, st.gold]).toEqual(["4-6", 8, 40]);
+  });
+  it("se recale quand la lecture a été coupée longtemps", () => {
+    const st = state({ round: "2-1", level: 4, gold: 10, owned: { [v]: 3 } }); run(st, { round: "5-2", level: 8 }); expect(st.round).toBe("2-1");
+    const t = new Tracker(meta), f: Frame = { round: "5-2", level: 8, gold: 30, shop: null }; for (let i = 0; i < 5; i++) t.apply(st, f);
+    expect([st.round, st.level]).toEqual(["5-2", 8]); expect(st.owned[v]).toBe(3);
+  });
+  it("ne retient pas les traits d'un board adverse regardé un instant", () => {
+    const st = state({ round: "3-2", level: 6 }), t = new Tracker(meta), f = (traits: Record<string, number>): Frame => ({ round: "3-2", level: 6, gold: 10, shop: null, traits });
+    for (let i = 0; i < 4; i++) t.apply(st, f({ DA_Pentakill19: 3 })); expect(st.traits).toEqual({ DA_Pentakill19: 3 });
+    t.apply(st, f({ DA_KDA19: 5 })); t.apply(st, f({ DA_Pentakill19: 3 })); expect(st.traits).toEqual({ DA_Pentakill19: 3 });
   });
   it("repart de zéro à la partie suivante", () => {
     const st = state({ round: "6-2", level: 9, gold: 3, owned: { [v]: 9 }, pinned: "x" });
