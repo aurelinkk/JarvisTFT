@@ -1,6 +1,6 @@
 name: Tests et installateur
 on:
-  push: { branches: [main], tags: ["v*"] }
+  push: { branches: [main] }
   pull_request:
   workflow_dispatch:
 permissions: { contents: read }
@@ -16,9 +16,7 @@ jobs:
       - run: npm test
       - run: npm run fiabilite
   windows:
-    needs: tests
     runs-on: windows-latest
-    permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,7 +24,40 @@ jobs:
       - run: npm ci
       - run: npm run dist
       - uses: actions/upload-artifact@v4
-        with: { name: JarvisTFT-Windows, path: release/*.exe }
-      - if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create ${{ github.ref_name }} (Get-ChildItem release/*.exe) --generate-notes
-        env: { GH_TOKEN: "${{ github.token }}" }
+        with:
+          name: JarvisTFT-Windows
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.exe.blockmap
+            release/latest.yml
+  # Installe la version fabriquée ci-dessus et la fait se mettre à jour vers une version 99 factice.
+  mise-a-jour:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/download-artifact@v4
+        with: { name: JarvisTFT-Windows, path: ancienne }
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --win nsis --publish never "-c.extraMetadata.version=99.0.0" "-c.directories.output=nouvelle" "-c.compression=store"
+      - run: node scripts/essai-maj.mjs ancienne nouvelle
+  # Une version n'est publiée qu'une fois, quand son numéro change dans package.json et que tout ce qui précède a réussi.
+  publier:
+    needs: [tests, mise-a-jour]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: JarvisTFT-Windows, path: release }
+      - run: |
+          v="v$(node -p "require('./package.json').version")"
+          if gh release view "$v" >/dev/null 2>&1; then echo "$v est déjà publiée"; exit 0; fi
+          gh release create "$v" release/* --target "$GITHUB_SHA" --title "JarvisTFT ${v#v}" --generate-notes

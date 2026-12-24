@@ -4,11 +4,14 @@ import type { Finding, GameLog, Trend } from "./report";
 import type { Zones } from "./scan";
 /** Contrat entre le processus principal et les fenêtres. */
 export interface LiveRow { id: string; have: number; inShop: number; units: number; items: number; itemsTotal: number; bar: number }
+/** `attente` : trouvée pendant une partie, téléchargée ensuite. `manuelle` : copie non installée, qui ne peut pas se remplacer. */
+export interface AppUpdate { version: string; state: "aucune" | "recherche" | "attente" | "telechargement" | "prete" | "erreur" | "manuelle"; next: string | null; percent: number; message: string }
 export interface View {
   state: GameState;
   live: Omit<Live, "ranked"> & { ranked: LiveRow[] };
   scan: { on: boolean; status: string; ok: boolean; manual: boolean };
   lang: "fr" | "en";
+  app: AppUpdate;
   data: { set: string; updatedAt: number; fetchedAt: number; comps: number; status: string };
   overlay: { visible: boolean; locked: boolean };
 }
@@ -23,7 +26,7 @@ export type Command =
   | { type: "pin"; id: string | null }
   | { type: "newGame" } | { type: "endGame"; placement: number | null }
   | { type: "scan"; on: boolean } | { type: "overlay"; visible?: boolean; locked?: boolean } | { type: "overlayFocus"; on: boolean }
-  | { type: "refresh" } | { type: "lang"; lang: "fr" | "en" } | { type: "zones"; zones: Zones | null; displayId: string } | { type: "placement"; id: string; placement: number } | { type: "deleteGame"; id: string };
+  | { type: "refresh" } | { type: "appCheck" } | { type: "appInstall" } | { type: "lang"; lang: "fr" | "en" } | { type: "zones"; zones: Zones | null; displayId: string } | { type: "placement"; id: string; placement: number } | { type: "deleteGame"; id: string };
 export interface History { games: { log: GameLog; compName: string | null; findings: Finding[] }[]; trend: Trend }
 export interface Shot { image: string; displayId: string; zones: Zones }
 /** Résultat de la vérification sur une capture : extrait d'image, texte brut et interprétation de chaque zone. */

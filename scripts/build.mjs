@@ -1,7 +1,7 @@
 import { build } from "esbuild";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 rmSync("dist", { recursive: true, force: true }); mkdirSync("dist");
-const node = { bundle: true, platform: "node", format: "cjs", target: "node22", external: ["electron", "tesseract.js", "@tesseract.js-data/fra"], logLevel: "warning" };
+const node = { bundle: true, platform: "node", format: "cjs", target: "node22", external: ["electron", "electron-updater", "tesseract.js", "@tesseract.js-data/fra"], logLevel: "warning" };
 await Promise.all([
   build({ ...node, entryPoints: ["src/main/main.ts"], outfile: "dist/main.js" }),
   build({ ...node, entryPoints: ["src/main/preload.ts"], outfile: "dist/preload.js" }),

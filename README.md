@@ -13,6 +13,14 @@ rend possible et le rythme habituel de chaque compo. Après la partie, il analys
   rien publié de précis sur la lecture d'écran, donc rien ne garantit qu'elle soit acceptée.
 - JarvisTFT n'est ni approuvé ni soutenu par Riot Games ou MetaTFT.
 
+## Installation et mises à jour
+
+Installe le fichier `JarvisTFT-Setup` de la [dernière version](https://github.com/aurelinkk/JarvisTFT/releases/latest).
+Ensuite, l'appli cherche les nouvelles versions au lancement puis toutes les 3 heures, les télécharge hors partie et
+affiche un bouton « Installer la version … » en haut. Sans clic, l'installation se fait à la fermeture de l'appli.
+
+Il faut pour cela que les versions publiées soient accessibles sans compte GitHub, donc que le dépôt soit public.
+
 ## Première utilisation
 
 1. Affiche TFT en fenêtré sans bordure, ou en fenêtre agrandie. L'appli trouve toute seule l'écran et les zones à lire.
@@ -62,6 +70,9 @@ npm start          # lance l'appli
 npm test           # tests
 npm run dist       # installateur Windows dans release/
 ```
+
+Pour publier une version, change le numéro dans `package.json` et envoie sur `main`. GitHub teste, fabrique
+l'installateur, vérifie sous Windows qu'une appli installée sait se mettre à jour, puis publie.
 
 `src/core` contient toute la logique, sans dépendance à Electron. `src/main` gère les fenêtres et la lecture d'écran,
 `src/ui` l'affichage.
