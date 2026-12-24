@@ -1,0 +1,66 @@
+export interface Unit { id: string; name: string; cost: number; traits: string[] }
+export interface Item { id: string; name: string; recipe: string[] }
+export interface Augment { id: string; name: string; traits: string[] }
+
+export interface CompUnit {
+  id: string;
+  /** Part des parties où ce champion porte 3 objets. */
+  carry: number;
+  /** Niveau d'étoiles le plus fréquent en fin de partie. */
+  star: number;
+  /** Part des parties de la compo où il est présent. */
+  presence: number;
+}
+export interface Board { units: string[]; avg: number; count: number }
+export interface Comp {
+  id: string;
+  name: string;
+  /** « Reroll niv. 6 », « Fast 8 »… selon le classement de MetaTFT. */
+  style: string;
+  avg: number;
+  count: number;
+  /** Évolution récente du placement moyen (négatif = la compo progresse). */
+  trend: number;
+  units: CompUnit[];
+  traits: { id: string; tier: number }[];
+  builds: { unit: string; items: string[]; count: number; avg: number }[];
+  early: Record<string, Board[]>;
+  boards: Record<string, Board[]>;
+  /** Round où le niveau est atteint le plus souvent. */
+  levels: { level: number; round: string }[];
+  /** Part des rolls faits à chaque niveau. */
+  rolls: Record<string, number>;
+  /** Case la plus jouée par champion (1 à 28). */
+  cells: Record<string, number>;
+}
+export interface Meta {
+  format: 1;
+  set: string;
+  updatedAt: number;
+  fetchedAt: number;
+  units: Record<string, Unit>;
+  items: Record<string, Item>;
+  augments: Record<string, Augment>;
+  traits: Record<string, string>;
+  comps: Comp[];
+}
+
+export interface GameState {
+  round: string;
+  level: number;
+  gold: number;
+  /** Nombre d'exemplaires possédés par champion (3 = 2 étoiles, 9 = 3 étoiles). */
+  owned: Record<string, number>;
+  shop: (string | null)[];
+  /** Composants en réserve, avec répétitions. */
+  components: string[];
+  /** Objets déjà assemblés. */
+  items: string[];
+  augments: string[];
+  /** Compo épinglée par le joueur. */
+  pinned: string | null;
+}
+export const emptyState = (): GameState => ({
+  round: "1-1", level: 1, gold: 0, owned: {}, shop: [null, null, null, null, null],
+  components: [], items: [], augments: [], pinned: null,
+});

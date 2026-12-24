@@ -1,0 +1,69 @@
+{
+  "name": "jarvis-tft",
+  "productName": "JarvisTFT",
+  "version": "0.1.0",
+  "description": "Assistant TFT : compos méta, lecture de la boutique, overlay et analyse d'après-partie.",
+  "main": "dist/main.js",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "fiabilite": "node scripts/run-ts.mjs scripts/fiabilite.ts",
+    "maj-donnees": "node scripts/run-ts.mjs scripts/maj-donnees.ts",
+    "dist": "npm run build && electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "fr.jarvistft.app",
+    "files": [
+      "dist/**",
+      "data/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**",
+      "node_modules/@tesseract.js-data/**",
+      "node_modules/wasm-feature-detect/**",
+      "node_modules/is-url/**",
+      "node_modules/bmp-js/**",
+      "node_modules/regenerator-runtime/**",
+      "node_modules/zlibjs/**",
+      "node_modules/node-fetch/**",
+      "node_modules/whatwg-url/**",
+      "node_modules/tr46/**",
+      "node_modules/webidl-conversions/**",
+      "node_modules/idb-keyval/**",
+      "node_modules/opencollective-postinstall/**"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": true
+    },
+    "directories": {
+      "output": "release"
+    }
+  },
+  "dependencies": {
+    "@tesseract.js-data/fra": "^1.0.0",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pngjs": "^6.0.5",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "pngjs": "^7.0.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "author": "JarvisTFT"
+}

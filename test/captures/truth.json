@@ -1,0 +1,47 @@
+[
+ {
+  "f": "1080_LiberationSans_0.png",
+  "shop": [
+   "Ahri",
+   "Akali",
+   "Alistar",
+   "Alune",
+   "Amumu"
+  ],
+  "gold": 0,
+  "level": 3,
+  "round": "2-1",
+  "font": "Liberation Sans",
+  "H": 1080
+ },
+ {
+  "f": "1080_LiberationSans_35.png",
+  "shop": [
+   "Kayn",
+   "Kennen",
+   "Kobuko",
+   "K'Santé",
+   "Lee Sin"
+  ],
+  "gold": 45,
+  "level": 10,
+  "round": "4-1",
+  "font": "Liberation Sans",
+  "H": 1080
+ },
+ {
+  "f": "1440_LiberationSans_0.png",
+  "shop": [
+   "Ahri",
+   "Alune",
+   "Aphelios",
+   "Bard",
+   "Briar"
+  ],
+  "gold": 0,
+  "level": 3,
+  "round": "2-1",
+  "font": "Liberation Sans",
+  "H": 1440
+ }
+]
