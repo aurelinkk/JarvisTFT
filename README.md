@@ -19,7 +19,7 @@ Installe le fichier `JarvisTFT-Setup` de la [dernière version](https://github.c
 Ensuite, l'appli cherche les nouvelles versions au lancement puis toutes les 3 heures, les télécharge hors partie et
 affiche un bouton « Installer la version … » en haut. Sans clic, l'installation se fait à la fermeture de l'appli.
 
-Il faut pour cela que les versions publiées soient accessibles sans compte GitHub, donc que le dépôt soit public.
+Le dépôt doit rester public : sans ça, l'appli ne peut pas télécharger les nouvelles versions.
 
 ## Première utilisation
 

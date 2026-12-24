@@ -1,0 +1,19 @@
+name: Mise à jour depuis GitHub
+# Installe une vieille version factice et vérifie qu'elle passe à la dernière version publiée, comme chez un joueur.
+on:
+  workflow_run: { workflows: ["Tests et installateur"], types: [completed], branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  verification:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --win nsis --publish never "-c.extraMetadata.version=0.0.1" "-c.directories.output=ancienne" "-c.compression=store"
+      - run: node scripts/essai-maj.mjs ancienne github

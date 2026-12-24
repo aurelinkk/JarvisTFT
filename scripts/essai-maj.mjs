@@ -1,12 +1,13 @@
 /** Essai réel de la mise à jour, sous Windows : installe la version de `ancienne`, la laisse se remplacer par celle de `nouvelle`.
- *  node scripts/essai-maj.mjs ancienne nouvelle */
+ *  node scripts/essai-maj.mjs ancienne nouvelle   : `nouvelle` est servie depuis cette machine
+ *  node scripts/essai-maj.mjs ancienne github     : la nouvelle version est la dernière publiée sur GitHub, comme chez un joueur */
 import { execFileSync, spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, join } from "node:path";
 const [oldDir, newDir] = process.argv.slice(2), PORT = 8123, CDP = 9333, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const versionOf = (d) => /^version: (.+)$/m.exec(readFileSync(join(d, "latest.yml"), "utf8"))[1].trim();
-const from = versionOf(oldDir), to = versionOf(newDir), t0 = Date.now();
+const online = newDir === "github", versionIn = (t) => /^version: (.+)$/m.exec(t)[1].trim(), versionOf = (d) => versionIn(readFileSync(join(d, "latest.yml"), "utf8"));
+const from = versionOf(oldDir), to = online ? versionIn(await (await fetch("https://github.com/aurelinkk/JarvisTFT/releases/latest/download/latest.yml")).text()) : versionOf(newDir), t0 = Date.now();
 const say = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} s  ${m}`);
 async function until(what, f, max = 120) { let last; for (let i = 0; i < max * 2; i++) { try { last = await f(); if (last) { say(`OK  ${what}`); return last; } } catch (e) { last = e.message; } await sleep(500); } throw new Error(`Échec : ${what} (${JSON.stringify(last)})`); }
 const ps = (c) => execFileSync("powershell", ["-NoProfile", "-Command", c], { encoding: "utf8" }).trim();
@@ -25,14 +26,13 @@ try {
   say(`Installation de la version ${from}`);
   execFileSync(join(oldDir, readdirSync(oldDir).find((f) => f.endsWith(".exe"))), ["/S"], { stdio: "ignore" });
   const programs = join(process.env.LOCALAPPDATA, "Programs"), exe = await until("appli installée", () => readdirSync(programs).map((d) => join(programs, d, "JarvisTFT.exe")).find((f) => existsSync(f)), 30);
-  // Seule différence avec le vrai fonctionnement : la nouvelle version vient de cette machine et non de GitHub.
   const feed = join(exe, "..", "resources", "app-update.yml"); console.log(readFileSync(feed, "utf8"));
-  writeFileSync(feed, `provider: generic\nurl: http://127.0.0.1:${PORT}\nupdaterCacheDirName: jarvis-tft-updater\n`);
+  if (!online) writeFileSync(feed, `provider: generic\nurl: http://127.0.0.1:${PORT}\nupdaterCacheDirName: jarvis-tft-updater\n`);
   const data = join(process.env.APPDATA, "JarvisTFT"); mkdirSync(data, { recursive: true }); writeFileSync(join(data, "reglages.json"), JSON.stringify({ lang: "fr" }));
   const launch = () => spawn(exe, [`--remote-debugging-port=${CDP}`, "--remote-allow-origins=*"], { detached: true, stdio: "ignore" }).unref();
   launch();
   await until(`version ${from} lancée`, async () => (await view()).app.version === from, 60);
-  await until(`version ${to} trouvée et téléchargée`, async () => { const { app } = await view(); if (app.state === "erreur" || app.state === "manuelle") throw new Error(app.message || app.state); return app.state === "prete" && app.next === to; });
+  await until(`version ${to} trouvée et téléchargée`, async () => { const { app } = await view(); if (app.state === "erreur" || app.state === "manuelle") throw new Error(app.message || app.state); return app.state === "prete" && app.next === to; }, 300);
   if (!(await page(`document.querySelector("header [data-act=appInstall]").innerText`)).includes(to)) throw new Error("Bouton d'installation absent");
   await page(`document.querySelector("header [data-act=appInstall]").click()`).catch(() => {});
   await until(`fichiers remplacés par la version ${to}`, () => existsSync(exe) && ps(`(Get-Item '${exe}').VersionInfo.ProductVersion`).startsWith(to));
