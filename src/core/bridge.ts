@@ -10,6 +10,10 @@ export interface View {
   state: GameState;
   live: Omit<Live, "ranked"> & { ranked: LiveRow[] };
   scan: { on: boolean; status: string; ok: boolean; manual: boolean };
+  /** Icônes d'objets à nommer, en images. */
+  unknownItems: { rgb: string; image: string }[];
+  /** Nombre d'icônes nommées par le joueur. */
+  learnedItems: number;
   lang: "fr" | "en";
   app: AppUpdate;
   data: { set: string; updatedAt: number; fetchedAt: number; comps: number; status: string };
@@ -22,6 +26,8 @@ export type Command =
   | { type: "buy"; slot: number }
   | { type: "component"; id: string; delta: number }
   | { type: "item"; id: string; delta: number }
+  /** Nomme une icône inconnue. `id` null : à ignorer, ce n'est pas un objet à équiper. */
+  | { type: "learnItem"; rgb: string; id: string | null } | { type: "forgetItems" }
   | { type: "augment"; id: string; on: boolean }
   | { type: "pin"; id: string | null }
   | { type: "newGame" } | { type: "endGame"; placement: number | null }

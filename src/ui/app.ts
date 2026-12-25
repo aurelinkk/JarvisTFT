@@ -44,6 +44,11 @@ function plan() {
 const unknown = () => v.live.known || v.state.round < "2" ? "" : isOverlay ? `<p class="hot">Board pas encore lu : classement peu fiable.</p>` : `<p class="hot" style="margin-bottom:10px">Ton board n'est pas encore lu : le classement ne se base que sur la boutique et la méta. Lance la lecture, ou ajoute tes champions à gauche.</p>`;
 const finder = (kind: string, ph: string) => `<div class="find"><input id="f-${kind}" data-find="${kind}" placeholder="${ph}" autocomplete="off"><ul id="r-${kind}"></ul></div>`;
 
+/** Un objet présent à l'écran mais absent des icônes connues : le joueur le nomme une fois pour toutes. */
+function learn() {
+  const u = v.unknownItems[0]; if (!u) return "";
+  return `<div class="learn"><img src="${u.image}" alt="Objet inconnu"><div><p>Je ne connais pas cet objet. C'est quoi ?</p><div class="row">${finder("learn", "Ex. emblem, artifact…")}<button data-act="ignoreItem">Pas un objet à équiper</button></div></div></div>`;
+}
 function partie() {
   const s = v.state;
   return `<div class="live"><div>
@@ -52,8 +57,8 @@ function partie() {
   ${v.scan.on && !v.scan.ok ? `<p class="hot">Si ça dure, ouvre Réglages puis « Vérifier la lecture ».</p>` : ""}${Object.keys(s.traits).length ? `<p style="margin-top:8px"><span class="dim">Traits lus :</span> ${Object.entries(s.traits).map(([t, n]) => `${n} ${esc(meta.traits[t]?.name)}`).join(", ")}</p>` : ""}</section>
   <section><h2>Boutique</h2><div class="shop">${s.shop.map((id, i) => { const c = v.live.shop.find((x) => x.slot === i), u = id ? meta.units[id] : null; return u && c ? `<button class="slot ${c.makesStar ? "star" : ""}" style="--c:var(--c${u.cost})" data-buy="${i}" title="Cliquer : acheté"><b>${esc(u.name)}</b><small>${c.makesStar ? `${c.makesStar}★ possible` : c.topComps.length ? `${c.topComps.length} de ton top 5` : `${c.comps} compos`}${c.owned ? `, ${c.owned} déjà` : ""}</small></button>` : `<div class="slot"><small>vide</small></div>`; }).join("")}</div><div class="gap" style="margin-top:8px">${finder("shop", "Ajouter à la boutique à la main")}</div></section>
   <section><h2>Mes champions</h2>${finder("own", "Drop, box ou achat : tape un nom (ex. malz) puis Entrée")}<div class="chips" style="margin-top:8px">${Object.entries(s.owned).sort((a, b) => (meta.units[b[0]]?.cost ?? 0) - (meta.units[a[0]]?.cost ?? 0)).map(([id, n]) => `<span class="chip" style="--c:var(--c${meta.units[id]?.cost})">${pic(id)}${esc(meta.units[id]?.name)} <span class="stars">${"★".repeat(starOf(n))}</span><span class="dim">×${n}</span><button data-own="${id}" data-d="-1" aria-label="Retirer">−</button><button data-own="${id}" data-d="1" aria-label="Ajouter">+</button></span>`).join("")}</div></section>
-  <section><h2>Composants</h2><div class="parts">${PARTS.map(([id, n]) => { const k = s.components.filter((c) => c === `DA_Component_${id}`).length; return `<button data-part="DA_Component_${id}" class="${k ? "on" : ""}" title="Clic : ajouter. Clic droit : retirer">${n}${k ? ` ×${k}` : ""}</button>`; }).join("")}</div>
-  <div class="gap" style="margin-top:8px">${finder("item", "Objet déjà assemblé")}</div><div class="chips" style="margin-top:8px">${s.items.map((i) => `<span class="chip txt">${esc(meta.items[i]?.name)}<button data-item="${i}" aria-label="Retirer">−</button></span>`).join("")}</div></section>
+  <section><h2>Objets</h2>${v.scan.on ? `<p class="dim" style="margin-bottom:8px">Lus tout seuls entre les combats, sur tes champions et dans ton banc d'objets.</p>` : ""}${learn()}<div class="parts">${PARTS.map(([id, n]) => { const k = s.components.filter((c) => c === `DA_Component_${id}`).length; return `<button data-part="DA_Component_${id}" class="${k ? "on" : ""}" title="Clic : ajouter. Clic droit : retirer">${n}${k ? ` ×${k}` : ""}</button>`; }).join("")}</div>
+  <div class="gap" style="margin-top:8px">${finder("item", "Ajouter un objet assemblé à la main")}</div><div class="chips" style="margin-top:8px">${s.items.map((i) => `<span class="chip txt">${esc(meta.items[i]?.name)}<button data-item="${i}" aria-label="Retirer">−</button></span>`).join("")}</div></section>
   <section><h2>Augments</h2>${finder("augment", "Nom de l'augment choisi")}<div class="chips" style="margin-top:8px">${s.augments.map((a) => `<span class="chip txt">${esc(meta.augments[a]?.name)}<button data-aug="${a}" aria-label="Retirer">−</button></span>`).join("")}</div></section>
   <section class="row"><label>Partie finie, place <select id="place"><option value="">?</option>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option>${n}</option>`).join("")}</select></label><button data-act="end">Enregistrer et analyser</button></section>
   </div><div><section><h2>À voir maintenant</h2>${unknown()}${signals()}</section><section>${plan()}</section>
@@ -101,6 +106,7 @@ function reglages() {
   <section><h2>Lecture de l'écran</h2><p class="dim">${v.scan.manual ? "Zones réglées à la main." : "Les zones sont trouvées toutes seules, sur n'importe lequel de tes écrans. Rien à régler."} Pour contrôler : clique, puis affiche TFT avec la boutique ouverte.</p><p class="row" style="margin-top:8px"><button class="main" data-act="shot">Vérifier la lecture</button>${shots.length > 1 ? shots.map((_, i) => `<button data-shot="${i}" ${i === shotI ? 'class="on"' : ""}>Écran ${i + 1}</button>`).join("") : ""}${v.scan.manual ? `<button data-act="autoz">Revenir au réglage automatique</button>` : ""}<span>${esc(calMsg)}</span></p>
   ${checks ? `<table class="gap" id="check" style="max-width:820px"><tr><th>Zone</th><th>Extrait</th><th>Texte brut</th><th>Compris</th></tr>${checks.rows.map((r) => `<tr><td>${esc(r.label)}</td><td><img src="${r.image}" alt="" style="height:26px;display:block"></td><td class="dim">${esc(r.raw || "–")}</td><td class="${r.value === "?" ? "hot" : "ok"}">${esc(r.value)}</td></tr>`).join("")}</table>` : ""}
   ${s ? `<p class="gap"><button data-act="manual">${manual ? "Fermer le réglage à la main" : "Les extraits sont décalés ? Régler à la main"}</button> <button data-act="saveShot">Enregistrer la capture</button> <span class="dim">dans Images/JarvisTFT, sans la colonne des joueurs, pour signaler une erreur</span></p>${manual ? `<p style="margin:10px 0"><b>${calI < zl.length ? `Trace : ${esc(zl[calI]!.label)}` : "Toutes les zones sont tracées"}</b>. Pour un nom, prends toute la bande jusqu'à la pièce, pas seulement le nom affiché.<span class="row" style="margin-top:6px">${zl.map((z, i) => `<button data-zone="${i}" ${i === calI ? 'class="main"' : ""}>${esc(z.label)}</button>`).join("")}<button data-act="test">Tester</button><button data-act="savez">Enregistrer</button></span></p><div class="cal"><img src="${s.image}" alt="Capture" draggable="false">${zl.map((z, i) => `<div class="${i === calI ? "cur" : ""}" style="left:${z.zone.x * 100}%;top:${z.zone.y * 100}%;width:${z.zone.w * 100}%;height:${z.zone.h * 100}%"></div>`).join("")}</div>` : ""}` : ""}</section>
+  ${v.learnedItems ? `<section><h2>Objets que tu as nommés</h2><p class="row"><span>${v.learnedItems} icône${v.learnedItems > 1 ? "s" : ""}.</span><button data-act="forgetItems">Tout oublier</button><span class="dim">si tu t'es trompé de nom</span></p></section>` : ""}
   <section><h2>Raccourcis en partie</h2><table style="max-width:560px"><tr><td>Ctrl + Maj + J</td><td>Afficher ou masquer l'overlay</td></tr><tr><td>Ctrl + Maj + K</td><td>Laisser passer les clics à travers l'overlay</td></tr><tr><td>Ctrl + Maj + L</td><td>Épingler la compo suivante du top 5</td></tr><tr><td>Ctrl + Maj + S</td><td>Démarrer ou arrêter la lecture</td></tr></table></section>
   <section><h2>À savoir</h2><p class="dim" style="max-width:70ch">JarvisTFT lit l'image de ton écran. Il ne lit pas la mémoire du jeu et ne clique jamais à ta place. Les règles de Riot pour TFT refusent les applis qui adaptent leurs suggestions à la partie en cours : utiliser la lecture en direct en classé se fait à tes risques. JarvisTFT n'est ni approuvé ni soutenu par Riot Games.</p></section>`;
 }
@@ -117,12 +123,13 @@ function draw() {
   [...document.querySelectorAll("main,.detail>*,.body")].forEach((e, i) => { e.scrollTop = sc[i] ?? 0; });
   if (keep) { const n = document.getElementById(keep.id) as HTMLInputElement | null; if (n) { n.value = keep.val; n.focus(); try { n.setSelectionRange(keep.s, keep.s); } catch { /* champ numérique */ } if (n.dataset.find) results(n); } }
 }
-const pool = (k: string) => (k === "item" ? Object.values(meta.items).filter((i) => i.recipe.length === 2) : k === "augment" ? Object.values(meta.augments) : Object.values(meta.units)) as { id: string; name: string }[];
+const pool = (k: string) => (k === "item" || k === "learn" ? Object.values(meta.items).filter((i) => !i.id.startsWith("DA_Component_")) : k === "augment" ? Object.values(meta.augments) : Object.values(meta.units)) as { id: string; name: string }[];
 function results(i: HTMLInputElement) { const k = i.dataset.find!; $(`#r-${k}`)!.innerHTML = search(i.value, pool(k), 6).map((x) => `<li><button data-pick="${k}" data-id="${esc(x.id)}">${k === "own" || k === "shop" ? pic(x.id) : ""}${esc(x.name)}</button></li>`).join(""); }
 function pick(k: string, id: string) {
   const input = $<HTMLInputElement>(`#f-${k}`); if (input) input.value = "";
   if (k === "own") send({ type: "own", id, delta: 1 });
   else if (k === "item") send({ type: "item", id, delta: 1 });
+  else if (k === "learn") { const u = v.unknownItems[0]; if (u) send({ type: "learnItem", rgb: u.rgb, id }); }
   else if (k === "augment") send({ type: "augment", id, on: true });
   else { const f = v.state.shop.indexOf(null); send({ type: "shop", slot: f < 0 ? 0 : f, id }); }
   if (isOverlay) { adding = false; send({ type: "overlayFocus", on: false }); }
@@ -131,6 +138,8 @@ async function go(t: string) { tab = t; if (t === "analyse") hist = await jarvis
 async function act(a: string) {
   if (a === "scan") send({ type: "scan", on: !v.scan.on });
   else if (a === "overlay") send({ type: "overlay", visible: !v.overlay.visible });
+  else if (a === "ignoreItem") { const u = v.unknownItems[0]; if (u) send({ type: "learnItem", rgb: u.rgb, id: null }); }
+  else if (a === "forgetItems") send({ type: a });
   else if (a === "refresh") send({ type: "refresh" });
   else if (a === "appCheck" || a === "appInstall") send({ type: a });
   else if (a === "add") { adding = !adding; send({ type: "overlayFocus", on: adding }); draw(); $("#f-own")?.focus(); }

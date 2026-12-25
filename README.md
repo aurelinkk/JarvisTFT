@@ -45,8 +45,9 @@ Les noms s'affichent comme dans le jeu en anglais ou en français, au choix. La 
 
 | Lu à l'écran | À saisir en un clic |
 |---|---|
-| Boutique, or, niveau, round, traits actifs | Champions reçus d'une box ou d'un orbe |
-| Achats (la case se vide et l'or baisse du bon montant) | Ventes, composants, objets, augments |
+| Boutique, or, niveau, round, traits | Champions reçus d'une box ou d'un orbe |
+| Achats (la case se vide et l'or baisse du bon montant) | Ventes, augments |
+| Composants et objets, portés ou au banc, entre les combats | Emblèmes et objets propres au set : à nommer une fois |
 
 Pendant un gros roll, un achat suivi d'un roll immédiat peut être manqué : corrige avec + et −.
 
@@ -56,6 +57,11 @@ Pendant un gros roll, un achat suivi d'un roll immédiat peut être manqué : co
 Ces chiffres sont optimistes : MetaTFT ne publie que les débuts de partie les plus joués de chaque compo.
 La lecture d'écran a été réglée sur deux vraies captures du Set 19 (1920 x 1080, client anglais), puis mesurée sur des
 imitations de l'interface. Les autres résolutions supposent que l'interface suit la hauteur de la fenêtre.
+
+Les objets sont reconnus en comparant chaque case aux icônes publiées par CommunityDragon, réduites dans
+`data/icones.json` (`npm run maj-icones` pour les régénérer). Sur la vraie capture du 6-2, les 14 objets portés sont justes.
+Une icône absente de ces fichiers est montrée au joueur, qui la nomme : elle est ensuite reconnue sur son ordinateur.
+Un gain est retenu après deux lectures, une perte seulement si elle dure, et rien n'est déduit pendant un combat.
 
 Le panneau de traits affiche ceux du joueur que tu regardes : reste sur ton board pour qu'ils soient justes.
 

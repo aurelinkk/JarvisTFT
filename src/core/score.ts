@@ -58,7 +58,8 @@ export function keyItems(comp: Comp): { unit: string; item: string }[] {
   return out;
 }
 export function readyItems(comp: Comp, st: GameState, meta: Meta): { unit: string; item: string }[] {
-  const done = [...st.items], parts = [...st.components], out: { unit: string; item: string }[] = [];
+  // Un objet radieux remplit le même rôle que sa version normale.
+  const done = st.items.map((i) => (meta.items[i.replace(/_?Radiant$/, "")] ? i.replace(/_?Radiant$/, "") : i)), parts = [...st.components], out: { unit: string; item: string }[] = [];
   const take = (a: string[], x: string) => { const i = a.indexOf(x); if (i < 0) return false; a.splice(i, 1); return true; };
   for (const k of keyItems(comp)) {
     if (take(done, k.item)) { out.push(k); continue; }

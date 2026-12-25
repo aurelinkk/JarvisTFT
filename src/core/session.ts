@@ -3,6 +3,8 @@ import { computeLive, type Live } from "./live";
 import { analyse, detectFinal, logRound, trends, type GameLog } from "./report";
 import { starOf } from "./rules";
 import { buildModel, type Model } from "./score";
+import type { Inventory } from "./icons";
+import { Stock } from "./stock";
 import { Tracker, type Frame } from "./tracker";
 import { emptyState, type GameState, type Meta } from "./types";
 
@@ -11,17 +13,20 @@ export class Session {
   state: GameState = emptyState();
   log: GameLog;
   live!: Live;
-  private model!: Model; private tracker!: Tracker;
+  private model!: Model; private tracker!: Tracker; private stock!: Stock;
   constructor(public meta: Meta, public games: GameLog[] = [], private now = () => Date.now()) { this.log = this.freshLog(); this.setMeta(meta); }
   private freshLog(): GameLog { return { id: String(this.now()), startedAt: this.now(), endedAt: null, set: this.meta.set, placement: null, finalComp: null, rounds: [] }; }
-  setMeta(m: Meta) { this.meta = m; this.model = buildModel(m.comps); this.tracker = new Tracker(m); this.recompute(); }
+  setMeta(m: Meta) { this.meta = m; this.model = buildModel(m.comps); this.tracker = new Tracker(m); this.stock = new Stock(m); this.recompute(); }
+  /** Objets lus à l'écran. `known` : ceux dont l'icône est connue. */
+  inventory(inv: Inventory, known: Set<string>): boolean { const ch = this.stock.apply(this.state, inv, known); if (ch) this.recompute(); return ch; }
+  get unknownItems(): string[] { return this.stock.unknown; }
   private recompute(ev: { bought: string[]; rerolled: boolean } = { bought: [], rerolled: false }) {
     this.live = computeLive(this.state, this.meta, this.model);
     if (this.state.round !== "1-1") logRound(this.log, this.state, { ...ev, top: this.live.ranked[0]?.comp.id ?? null });
   }
   frame(f: Frame): boolean {
     const before = JSON.stringify(this.state), old = structuredClone(this.state), ch = this.tracker.apply(this.state, f);
-    if (ch.newGame) { const next = this.state; this.state = old; this.end(null); this.state = next; }
+    if (ch.newGame) { this.stock = new Stock(this.meta); const next = this.state; this.state = old; this.end(null); this.state = next; }
     const changed = JSON.stringify(this.state) !== before;
     if (changed) this.recompute(ch);
     return changed;
@@ -32,7 +37,7 @@ export class Session {
       this.log.finalComp = this.state.pinned ?? detectFinal(this.log.rounds.at(-1)!.owned, this.meta);
       this.games.unshift(this.log);
     }
-    this.state = emptyState(); this.log = this.freshLog(); this.recompute();
+    this.state = emptyState(); this.log = this.freshLog(); this.stock = new Stock(this.meta); this.recompute();
   }
   /** Renvoie faux si la commande ne concerne pas la partie. */
   command(c: Command): boolean {

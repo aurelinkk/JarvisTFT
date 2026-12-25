@@ -2,6 +2,7 @@ import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, nativeIma
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Command, Shot, View } from "../core/bridge";
+import { Icons, IGNORED, inventory, readBench, readBoard, SIDE, type IconFile } from "../core/icons";
 import { checkMeta, fetchMeta, localize } from "../core/meta";
 import type { GameLog } from "../core/report";
 import { autoZones, findPlace, parseSlot, places, titleBar, zoneList, type Pixels, type Place, type Zone, type Zones } from "../core/scan";
@@ -25,6 +26,7 @@ let main: BrowserWindow | null = null, overlay: BrowserWindow | null = null, gam
 let scanOk = false, shots = new Map<string, { img: NativeImage; place: Place | null }>();
 /** Où est le jeu : l'écran, et ce qui l'entoure sur cet écran. */
 let spot: { id: string; place: Place; band: number } | null = null, lastPlace: Place | null = null;
+let icons: Icons, learned: Record<string, string> = {}, nextItems = 0;
 let scanOn = false, scanStatus = "Arrêtée", dataStatus = "", overlayVisible = false, overlayLocked = false, ocr: Ocr | null = null;
 
 function loadMeta(): Meta {
@@ -32,11 +34,19 @@ function loadMeta(): Meta {
   const local = existsSync(file("meta.json")) ? load<Meta | null>("meta.json", null) : null;
   return local && local.format === 2 && checkMeta(local).length === 0 && local.fetchedAt > bundled.fetchedAt ? local : bundled;
 }
+const loadIcons = () => new Icons(JSON.parse(readFileSync(join(app.getAppPath(), "data", "icones.json"), "utf8")) as IconFile, learned);
 const view = (): View => ({
   ...game.view(), scan: { on: scanOn, status: scanStatus, ok: scanOk, manual: !!settings.zonesMain }, lang: settings.lang, app: updates.view,
+  unknownItems: scanOn ? game.unknownItems.map((rgb) => ({ rgb, image: picture(rgb) })) : [], learnedItems: Object.keys(learned).length,
   data: { set: game.meta.set, updatedAt: game.meta.updatedAt, fetchedAt: game.meta.fetchedAt, comps: game.meta.comps.length, status: dataStatus },
   overlay: { visible: overlayVisible, locked: overlayLocked },
 });
+/** Icône réduite (RVB) en image affichable. */
+function picture(rgb: string): string {
+  const s = Buffer.from(rgb, "base64"), px = Buffer.alloc(SIDE * SIDE * 4, 255);
+  for (let i = 0; i < SIDE * SIDE; i++) { px[i * 4] = s[i * 3 + 2]!; px[i * 4 + 1] = s[i * 3 + 1]!; px[i * 4 + 2] = s[i * 3]!; }
+  return nativeImage.createFromBitmap(px, { width: SIDE, height: SIDE }).toDataURL();
+}
 const windows = () => [main, overlay].filter((w): w is BrowserWindow => !!w && !w.isDestroyed());
 const push = () => { const v = view(); for (const w of windows()) w.webContents.send("view", v); };
 
@@ -55,7 +65,7 @@ async function refresh() {
 const cropOf = (img: NativeImage) => { const { width: W, height: H } = img.getSize(1); return (z: Zone): Pixels => {
   const x = Math.max(0, Math.min(W - 4, Math.round(z.x * W))), y = Math.max(0, Math.min(H - 4, Math.round(z.y * H)));
   const c = img.crop({ x, y, width: Math.max(4, Math.min(W - x, Math.round(z.w * W))), height: Math.max(4, Math.min(H - y, Math.round(z.h * H))) }), s = c.getSize(1);
-  return { data: c.toBitmap(), width: s.width, height: s.height };
+  return { data: c.toBitmap(), width: s.width, height: s.height, bgr: true };
 }; };
 async function grab(displayId: string | null) {
   const displays = screen.getAllDisplays(), d = displays.find((x) => String(x.id) === displayId) ?? screen.getPrimaryDisplay();
@@ -84,12 +94,18 @@ async function check(displayId: string, z: Zones): Promise<Check> {
   const { img, place } = shot; z = { ...z, traits: place ? zonesAt(img, place).traits : [] };
   ocr ??= await Ocr.create();
   const raw: Record<string, string> = {}, f = await ocr.read(cropOf(img), z, game.meta, raw), { width: W, height: H } = img.getSize(1), m = game.meta;
+  const auto = place ? zonesAt(img, place) : null, crop = cropOf(img), board = auto && readBoard(crop(auto.board), auto.k, icons), name = (id: string | null) => (id?.startsWith(IGNORED) ? "consommable" : id ? m.items[id]?.name ?? id : "?");
   const png = (r: Zone) => img.crop({ x: Math.round(r.x * W), y: Math.round(r.y * H), width: Math.max(4, Math.round(r.w * W)), height: Math.max(4, Math.round(r.h * H)) }).toDataURL();
   const value: Record<string, string> = { round: f.round ?? "?", level: String(f.level ?? "?"), gold: String(f.gold ?? "?") };
   z.shop.forEach((_, i) => { value[`shop${i}`] = raw[`shop${i}`] ? m.units[parseSlot(raw[`shop${i}`]!, m)]?.name ?? "?" : "vide"; });
   const rows = zoneList(z).map((x) => ({ key: x.key, label: x.label, image: png(x.zone), raw: raw[x.key] ?? "", value: value[x.key]! }));
   for (const [i, t] of (f.rows ?? []).entries()) rows.push({ key: `trait${i}`, label: `Trait ${i + 1}`, image: png({ ...t.row.wide, x: t.row.count.x, w: t.row.wide.x + t.row.wide.w - t.row.count.x }), raw: t.raw, value: `${t.n} ${m.traits[t.id]!.name}` });
   if (place && !f.rows?.length) rows.push({ key: "trait0", label: "Traits", image: png(zonesAt(img, place).traits[0]![1]!.wide), raw: "", value: "?" });
+  if (auto) {
+    for (const [i, b] of auto.bench.entries()) { const s = readBench(crop(b), icons); if (s) rows.push({ key: `bench${i}`, label: `Banc d'objets ${i + 1}`, image: png(b), raw: `${Math.round(s.score * 100)} %`, value: name(s.id) }); }
+    if (!board) rows.push({ key: "items", label: "Objets portés", image: png({ ...auto.board, h: auto.board.h / 20 }), raw: "", value: "non lus : combat ou board vide" });
+    for (const [i, s] of (board?.strips ?? []).entries()) rows.push({ key: `items${i}`, label: `Champion équipé ${i + 1}`, image: png({ x: auto.board.x + s.x / W, y: auto.board.y + s.y / H, w: s.w / W, h: s.h / H }), raw: s.slots.map((x) => `${Math.round(x.score * 100)} %`).join(", "), value: s.slots.map((x) => name(x.id)).join(", ") });
+  }
   return { score: scoreOf(f), rows, place: !place ? "jeu introuvable" : place.top || place.bottom ? `jeu trouvé, ${[place.top && `barre de titre de ${place.top} px`, place.bottom && `barre des tâches de ${place.bottom} px`].filter(Boolean).join(", ")}` : "jeu trouvé, plein écran" };
 }
 let blind = 0, noRound = 0, tries = 0;
@@ -125,7 +141,18 @@ async function scanStep(): Promise<string> {
   }
   if (noRound > 40) { spot = null; noRound = 0; }
   scanOk = scoreOf(f) >= 2;
-  if (game.frame(f)) push();
+  let moved = game.frame(f);
+  // Objets : une fois par seconde. Si une de nos fenêtres cache une partie du board, une absence ne prouve rien.
+  if (auto && scanOk && f.round && Date.now() > nextItems) {
+    nextItems = Date.now() + 1000;
+    const crop = cropOf(img), board = readBoard(crop(auto.board), auto.k, icons), seen = [auto.board, ...auto.bench];
+    if (board) {
+      const inv = inventory(board, auto.bench.map((b) => readBench(crop(b), icons)));
+      inv.partial ||= !!main?.isFocused() && covered(main, id, seen) || overlayVisible && covered(overlay, id, seen);
+      moved = game.inventory(inv, icons.known) || moved;
+    }
+  }
+  if (moved) push();
   return !scanOk ? "TFT non reconnu à l'écran" : (f.shop ? "Boutique lue" : "Partie lue, boutique fermée") + (hideTraits ? ". L'overlay cache tes traits, déplace-le" : "");
 }
 async function scanLoop() {
@@ -172,6 +199,8 @@ function command(c: Command) {
   if (c.type === "scan") setScan(c.on);
   else if (c.type === "overlay") { if (c.visible !== undefined) toggleOverlay(c.visible); if (c.locked !== undefined) lockOverlay(c.locked); }
   else if (c.type === "overlayFocus") { overlay?.setFocusable(c.on); if (c.on) overlay?.focus(); }
+  else if (c.type === "learnItem") { const id = c.id ?? `${IGNORED}${Date.now()}`; if (c.id && !game.meta.items[c.id]) return; learned[id] = c.rgb; icons.add(id, c.rgb); save("icones-apprises.json", learned); push(); }
+  else if (c.type === "forgetItems") { learned = {}; icons = loadIcons(); save("icones-apprises.json", learned); push(); }
   else if (c.type === "saveShot") saveShot(c.displayId);
   else if (c.type === "refresh") void refresh();
   else if (c.type === "appCheck") updates.check();
@@ -183,6 +212,7 @@ function command(c: Command) {
 void app.whenReady().then(() => {
   settings = { zonesMain: null, lang: "en", displayId: null, overlay: null, ...load<Partial<Settings>>("reglages.json", {}) };
   game = new Session(localize(loadMeta(), settings.lang), load<GameLog[]>("parties.json", []));
+  learned = load<Record<string, string>>("icones-apprises.json", {}); icons = loadIcons();
   updates = new Updates(() => scanOn, () => push());
   electronSession.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false));
   ipcMain.handle("meta", () => game.meta); ipcMain.handle("view", view); ipcMain.handle("history", () => game.history());

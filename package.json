@@ -1,7 +1,7 @@
 {
   "name": "jarvis-tft",
   "productName": "JarvisTFT",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Assistant TFT : compos méta, lecture de la boutique, overlay et analyse d'après-partie.",
   "main": "dist/main.js",
   "private": true,
@@ -13,7 +13,8 @@
     "test": "vitest run",
     "fiabilite": "node scripts/run-ts.mjs scripts/fiabilite.ts",
     "maj-donnees": "node scripts/run-ts.mjs scripts/maj-donnees.ts",
-    "dist": "npm run build && electron-builder --win --publish never"
+    "dist": "npm run build && electron-builder --win --publish never",
+    "maj-icones": "node scripts/run-ts.mjs scripts/maj-icones.ts"
   },
   "build": {
     "appId": "fr.jarvistft.app",

@@ -3,7 +3,9 @@ import { matchName, matchUnit } from "./names";
 
 /** Rectangle en fractions de l'écran. */
 export interface Zone { x: number; y: number; w: number; h: number }
-export interface Zones { round: Zone; level: Zone; gold: Zone; shop: Zone[]; traits: TraitRow[][] }
+export interface Zones { round: Zone; level: Zone; gold: Zone; shop: Zone[]; traits: TraitRow[][];
+  /** Terrain et banc des champions, puis les dix cases d'objets à gauche. `k` : échelle de l'interface. */
+  board: Zone; bench: Zone[]; k: number }
 /** Une ligne du panneau de traits. Un trait inactif n'a pas de pastille : son nom commence plus à gauche, son nombre est dessous. */
 export interface TraitRow { count: Zone; name: Zone; wide: Zone; under: Zone }
 
@@ -23,6 +25,8 @@ export function autoZones(W: number, H: number, top = 0, bottom = 0): Zones {
     shop: [0, 1, 2, 3, 4].map((i) => low(-464 + 198 * i, 26, 146, 25)),
     // Selon le nombre de traits, les lignes peuvent être décalées d'une demi-hauteur : on prévoit les deux cas.
     traits: [rows(-326.2), rows(-300.1)],
+    board: z(W / 2 - 620 * k, top + 30 * k, 1220 * k, 830 * k), k,
+    bench: Array.from({ length: 10 }, (_, i) => z(14 * k, mid + (-265 + 52.6 * i) * k, 37.5 * k, 37.5 * k)),
   };
 }
 /** Place du jeu dans la capture : pixels occupés au-dessus (barre de titre) et en dessous (barre des tâches). */
@@ -68,7 +72,8 @@ export function dropCoin(p: Pixels): Pixels {
   return { data, width: w, height: h };
 }
 
-export interface Pixels { data: Uint8Array | Uint8ClampedArray; width: number; height: number }
+/** `bgr` : octets rangés bleu, vert, rouge, comme dans les captures d'Electron. */
+export interface Pixels { data: Uint8Array | Uint8ClampedArray; width: number; height: number; bgr?: boolean }
 
 /** Le texte du jeu est presque blanc, les fonds sont colorés : la plus faible des trois couleurs les sépare le mieux. */
 const ink = (d: Pixels["data"], i: number) => Math.min(d[i * 4]!, d[i * 4 + 1]!, d[i * 4 + 2]!);
