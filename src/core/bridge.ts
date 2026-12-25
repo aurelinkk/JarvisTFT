@@ -25,12 +25,12 @@ export type Command =
   | { type: "augment"; id: string; on: boolean }
   | { type: "pin"; id: string | null }
   | { type: "newGame" } | { type: "endGame"; placement: number | null }
-  | { type: "scan"; on: boolean } | { type: "overlay"; visible?: boolean; locked?: boolean } | { type: "overlayFocus"; on: boolean }
+  | { type: "scan"; on: boolean } | { type: "saveShot"; displayId: string } | { type: "overlay"; visible?: boolean; locked?: boolean } | { type: "overlayFocus"; on: boolean }
   | { type: "refresh" } | { type: "appCheck" } | { type: "appInstall" } | { type: "lang"; lang: "fr" | "en" } | { type: "zones"; zones: Zones | null; displayId: string } | { type: "placement"; id: string; placement: number } | { type: "deleteGame"; id: string };
 export interface History { games: { log: GameLog; compName: string | null; findings: Finding[] }[]; trend: Trend }
 export interface Shot { image: string; displayId: string; zones: Zones }
 /** Résultat de la vérification sur une capture : extrait d'image, texte brut et interprétation de chaque zone. */
-export interface Check { score: number; rows: { key: string; label: string; image: string; raw: string; value: string }[] }
+export interface Check { score: number; place: string; rows: { key: string; label: string; image: string; raw: string; value: string }[] }
 export interface Bridge {
   meta(): Promise<import("./types").Meta>;
   view(): Promise<View>;

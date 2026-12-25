@@ -19,7 +19,8 @@ export interface PlanView {
   board: string[]; boardLevel: number | null;
   targets: { id: string; name: string; owned: number; goal: number; chance: number | null }[];
 }
-export interface Live { ranked: Ranked[]; shop: ShopCard[]; signals: Signal[]; plan: PlanView | null; econ: { interest: number; toNext: number | null; rolls: number } }
+/** `known` : faux tant que ni tes champions ni tes traits ne sont connus. Le classement repose alors sur la boutique et la méta. */
+export interface Live { known: boolean; ranked: Ranked[]; shop: ShopCard[]; signals: Signal[]; plan: PlanView | null; econ: { interest: number; toNext: number | null; rolls: number } }
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const num = (x: number) => x.toFixed(2).replace(".", ",");
@@ -96,5 +97,5 @@ export function computeLive(st: GameState, meta: Meta, model: Model): Live {
   const main = plan?.mainRoll[0];
   if (main && main.level === st.level) signals.push({ level: "utile", text: `${pct(main.share)} des rolls de ${plan!.name} se font à ton niveau actuel.` });
   const i = interest(st.gold);
-  return { ranked, shop, signals: signals.sort((a, b) => Number(b.level === "fort") - Number(a.level === "fort")).slice(0, 6), plan, econ: { interest: i, toNext: i < 5 ? (i + 1) * 10 - st.gold : null, rolls: Math.floor(st.gold / 2) } };
+  return { known: Object.keys(st.traits).length > 0 || Object.values(st.owned).some((n) => n > 0), ranked, shop, signals: signals.sort((a, b) => Number(b.level === "fort") - Number(a.level === "fort")).slice(0, 6), plan, econ: { interest: i, toNext: i < 5 ? (i + 1) * 10 - st.gold : null, rolls: Math.floor(st.gold / 2) } };
 }

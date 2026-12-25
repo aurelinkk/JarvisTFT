@@ -164,6 +164,32 @@ describe("suivi des achats", () => {
     for (let i = 0; i < 4; i++) t.apply(st, f({ DA_Pentakill19: 3 })); expect(st.traits).toEqual({ DA_Pentakill19: 3 });
     t.apply(st, f({ DA_KDA19: 5 })); t.apply(st, f({ DA_Pentakill19: 3 })); expect(st.traits).toEqual({ DA_Pentakill19: 3 });
   });
+  it("garde un trait raté une fois à cause du décor", () => {
+    const st = state({ round: "3-2", level: 6 }), t = new Tracker(meta), f = (traits: Record<string, number>): Frame => ({ round: "3-2", level: 6, gold: 10, shop: null, traits }), all = { DA_Pentakill19: 3, DA_Jazz19: 2 };
+    for (const x of [all, all, all, all, { DA_Pentakill19: 3 }]) t.apply(st, f(x)); expect(st.traits).toEqual(all);
+    for (let i = 0; i < 4; i++) t.apply(st, f({ DA_KDA19: 5 })); expect(st.traits).toEqual({ DA_KDA19: 5 });
+  });
+  it("compte l'achat quand la case vide est illisible mais que l'or baisse du bon prix", () => {
+    const st = state({ round: "2-1", level: 4, gold: 10, shop: [v, j, k, j, k] }); run(st, { round: "2-1", level: 4, gold: 10 - meta.units[v]!.cost, shop: ["?", j, k, j, k] });
+    expect(st.owned[v]).toBe(1); expect(st.shop[0]).toBeNull();
+    run(st, { shop: ["?", "?", k, j, k] }); expect(st.owned[j]).toBeUndefined();
+  });
+  it("ignore un or aberrant, lu sur une fenêtre posée par-dessus", () => {
+    const st = state({ round: "6-2", level: 8, gold: 13 }); for (let i = 0; i < 5; i++) run(st, { round: "6-2", level: 8, gold: 121 }); expect(st.gold).toBe(13);
+  });
+  it("dit quand le board est inconnu", () => {
+    expect(computeLive(state({ round: "6-1", level: 8 }), meta, model).known).toBe(false); expect(computeLive(state({ traits: { DA_Jazz19: 2 } }), meta, model).known).toBe(true);
+  });
+  it("les traits de la vraie partie au 6-2 mènent à Beach Pop · Ashe · Annie", () => {
+    const r = rankComps(state({ round: "6-2", level: 8, traits: { DA_Juggernaut19: 4, DA_OceanSong19: 4, DA_Choreographer19: 2, DA_Swiftstriker19: 2, DA_Arcanist19: 2 } }), meta, model);
+    expect(r[0]!.comp.label).toEqual(expect.arrayContaining(["DA_OceanSong19", "DA_Annie19"]));
+  });
+  it("retrouve le bon niveau si la partie suivante a commencé sans qu'il soit lisible", () => {
+    const st = state({ round: "6-2", level: 8, gold: 13, owned: { [v]: 3 } }), t = new Tracker(meta), f = (level: number | null, round = "1-1"): Frame => ({ round, level, gold: 0, shop: null });
+    t.apply(st, f(null)); t.apply(st, f(null)); expect([st.round, st.level]).toEqual(["1-1", 1]);
+    const s2 = state({ round: "3-2", level: 8 }); for (let i = 0; i < 4; i++) t.apply(s2, f(5, "3-2")); expect(s2.level).toBe(8);
+    for (let i = 0; i < 8; i++) t.apply(s2, f(5, "3-2")); expect(s2.level).toBe(5);
+  });
   it("repart de zéro à la partie suivante", () => {
     const st = state({ round: "6-2", level: 9, gold: 3, owned: { [v]: 9 }, pinned: "x" });
     run(st, { round: "1-1", level: 1, gold: 0 }); expect(st.owned).toEqual({}); expect(st.level).toBe(1); expect(st.pinned).toBeNull();

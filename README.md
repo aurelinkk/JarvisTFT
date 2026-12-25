@@ -26,7 +26,11 @@ Le dépôt doit rester public : sans ça, l'appli ne peut pas télécharger les 
 1. Affiche TFT en fenêtré sans bordure, ou en fenêtre agrandie. L'appli trouve toute seule l'écran et les zones à lire.
 2. Dans **En partie**, clique sur « Lire l'écran » puis « Afficher l'overlay ». Tu peux le faire en pleine partie.
 3. Un doute ? **Réglages > Vérifier la lecture** prend une capture et montre, zone par zone, l'extrait, le texte lu et ce
-   que l'appli a compris. Si les extraits sont décalés, un réglage à la main est proposé juste en dessous.
+   que l'appli a compris. Si les extraits sont décalés, un réglage à la main est proposé juste en dessous, avec un bouton
+   pour enregistrer la capture (sans la colonne des joueurs) et signaler l'erreur.
+
+La lecture se met en pause quand la fenêtre de JarvisTFT ou l'overlay cache une zone lue : garde l'overlay loin de la
+boutique, de l'or, du round et de tes traits.
 
 Les noms s'affichent comme dans le jeu en anglais ou en français, au choix. La lecture reconnaît les deux.
 
@@ -50,7 +54,7 @@ Pendant un gros roll, un achat suivi d'un roll immédiat peut être manqué : co
 
 `npm run fiabilite` mesure si le moteur retrouve la compo finale à partir d'un board de début qu'il n'a jamais vu.
 Ces chiffres sont optimistes : MetaTFT ne publie que les débuts de partie les plus joués de chaque compo.
-La lecture d'écran a été réglée sur une vraie capture du Set 19 (1920 x 1080, client anglais), puis mesurée sur des
+La lecture d'écran a été réglée sur deux vraies captures du Set 19 (1920 x 1080, client anglais), puis mesurée sur des
 imitations de l'interface. Les autres résolutions supposent que l'interface suit la hauteur de la fenêtre.
 
 Le panneau de traits affiche ceux du joueur que tu regardes : reste sur ton board pour qu'ils soient justes.

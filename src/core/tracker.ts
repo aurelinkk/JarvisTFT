@@ -13,7 +13,9 @@ export interface Change { bought: string[]; rerolled: boolean; newRound: boolean
 export class Tracker {
   private pending: string | null = null;
   private odd = { round: "", n: 0 };
-  private seenTraits = { key: "", n: 0 };
+  private jumps = 0;
+  private oddLevel = { v: 0, n: 0 };
+  private reads: Record<string, number>[] = [];
   constructor(private meta: Meta) {}
 
   /** Lecture qui se confirme elle-même : baisse d'or égale au prix des cases vidées, ou boutique neuve lue en entier. */
@@ -27,6 +29,13 @@ export class Tracker {
 
   apply(st: GameState, f: Frame): Change {
     const out: Change = { bought: [], rerolled: false, newRound: false, newGame: false };
+    if (f.shop?.includes("?") && f.gold !== null && f.gold < st.gold && (!f.round || f.round === st.round)) {
+      // Case devenue illisible et or en baisse du prix exact : c'est un achat, même si le fond de la case vide trompe la lecture.
+      const gone = f.shop.map((u, i) => (u === "?" && st.shop[i] ? i : -1)).filter((i) => i >= 0), rest = f.shop.every((u, i) => u === "?" || u === st.shop[i]);
+      if (rest && gone.length && gone.reduce((s, i) => s + (this.meta.units[st.shop[i]!]?.cost ?? 0), 0) === st.gold - f.gold) f = { ...f, shop: f.shop.map((u) => (u === "?" ? null : u)) };
+    }
+    // L'or ne bondit pas de plus de 60 d'un coup : sans doute une fenêtre posée sur le jeu. Retenu seulement si ça dure.
+    if (f.gold !== null && f.gold - st.gold > 60 && st.round !== "1-1" && ++this.jumps < 12) f = { ...f, gold: null }; else this.jumps = 0;
     // Une valeur n'est retenue que si deux lectures de suite donnent la même chose.
     const key = JSON.stringify({ ...f, traits: null });
     if (key !== this.pending && !this.certain(st, f)) { this.pending = key; return out; }
@@ -60,15 +69,25 @@ export class Tracker {
       }
       if (after.some(Boolean) || out.bought.length) st.shop = [...after];
     }
-    if (out.newGame) { st.owned = {}; st.components = []; st.items = []; st.augments = []; st.traits = {}; st.pinned = null; st.shop = f.shop ? [...f.shop] : [null, null, null, null, null]; }
+    if (out.newGame) { st.owned = {}; st.components = []; st.items = []; st.augments = []; st.traits = {}; this.reads = []; st.pinned = null; st.shop = f.shop ? [...f.shop] : [null, null, null, null, null]; }
     for (const u of out.bought) st.owned[u] = (st.owned[u] ?? 0) + 1;
     if (f.round) st.round = f.round;
-    if (f.level && f.level >= 1 && f.level <= 10 && (out.newGame || f.level >= st.level && f.level - st.level <= 2 || st.level === 1 || this.odd.n >= 3 && out.newRound)) st.level = f.level;
+    if (out.newGame) { st.level = f.level ?? 1; this.oddLevel = { v: 0, n: 0 }; }
+    else if (f.level && f.level >= 1 && f.level <= 10 && f.level !== st.level) {
+      // Le niveau ne baisse pas et monte d'un ou deux à la fois. Une autre valeur n'est crue que si elle dure.
+      this.oddLevel = { v: f.level, n: this.oddLevel.v === f.level ? this.oddLevel.n + 1 : 1 };
+      if (f.level > st.level && f.level - st.level <= 2 || st.level === 1 || this.odd.n >= 3 && out.newRound || this.oddLevel.n >= 8) st.level = f.level;
+    } else if (f.level) this.oddLevel = { v: 0, n: 0 };
     if (f.traits) {
-      // Regarder le board d'un adversaire affiche ses traits : on ne retient que ceux qui restent affichés.
-      const k = JSON.stringify(f.traits);
-      this.seenTraits = { key: k, n: this.seenTraits.key === k ? this.seenTraits.n + 1 : 1 };
-      if (this.seenTraits.n >= 3) st.traits = { ...f.traits };
+      // Regarder le board d'un adversaire affiche ses traits : on ne retient que ce qui revient dans 3 des 4 dernières lectures.
+      // Un trait connu, raté une fois à cause du décor animé, est gardé.
+      this.reads = [...this.reads, f.traits].slice(-4);
+      const next: Record<string, number> = {};
+      for (const id of new Set(this.reads.flatMap((r) => Object.keys(r)))) {
+        const seen = this.reads.map((r) => r[id]).filter((n): n is number => !!n), sure = seen.find((n) => seen.filter((x) => x === n).length >= 3);
+        if (sure) next[id] = sure; else if (st.traits[id] && seen.length >= 2) next[id] = st.traits[id]!;
+      }
+      if (this.reads.length >= 3) st.traits = next;
     }
     if (f.gold !== null && f.gold >= 0 && f.gold <= 300) st.gold = f.gold;
     return out;

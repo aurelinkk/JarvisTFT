@@ -1,17 +1,17 @@
-import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, net, screen, session as electronSession, type NativeImage } from "electron";
+import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, nativeImage, net, screen, shell, session as electronSession, type NativeImage } from "electron";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Command, Shot, View } from "../core/bridge";
 import { checkMeta, fetchMeta, localize } from "../core/meta";
 import type { GameLog } from "../core/report";
-import { autoZones, parseSlot, parseTrait, titleBar, zoneList, type Pixels, type Zone, type Zones } from "../core/scan";
+import { autoZones, findPlace, parseSlot, places, titleBar, zoneList, type Pixels, type Place, type Zone, type Zones } from "../core/scan";
 import { Session } from "../core/session";
 import type { Frame } from "../core/tracker";
 import type { Lang, Meta } from "../core/types";
 import { Updates } from "./maj";
 import { Ocr } from "./ocr";
 
-interface Settings { zonesManuelles: Zones | null; lang: Lang; displayId: string | null; overlay: { x: number; y: number; width: number; height: number } | null }
+interface Settings { zonesMain: Zones | null; lang: Lang; displayId: string | null; overlay: { x: number; y: number; width: number; height: number } | null }
 const DAY = 20 * 3600 * 1000, SCAN_MS = 300;
 if (process.env.JARVIS_DONNEES) app.setPath("userData", process.env.JARVIS_DONNEES);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -22,7 +22,9 @@ function load<T>(n: string, d: T): T { try { return JSON.parse(readFileSync(file
 function save(n: string, x: unknown) { mkdirSync(app.getPath("userData"), { recursive: true }); writeFileSync(file(n + ".tmp"), JSON.stringify(x)); renameSync(file(n + ".tmp"), file(n)); }
 
 let main: BrowserWindow | null = null, overlay: BrowserWindow | null = null, game: Session, settings: Settings, updates: Updates;
-let scanOk = false, found: string | null = null, shots = new Map<string, NativeImage>();
+let scanOk = false, shots = new Map<string, { img: NativeImage; place: Place | null }>();
+/** Où est le jeu : l'écran, et ce qui l'entoure sur cet écran. */
+let spot: { id: string; place: Place; band: number } | null = null, lastPlace: Place | null = null;
 let scanOn = false, scanStatus = "Arrêtée", dataStatus = "", overlayVisible = false, overlayLocked = false, ocr: Ocr | null = null;
 
 function loadMeta(): Meta {
@@ -31,7 +33,7 @@ function loadMeta(): Meta {
   return local && local.format === 2 && checkMeta(local).length === 0 && local.fetchedAt > bundled.fetchedAt ? local : bundled;
 }
 const view = (): View => ({
-  ...game.view(), scan: { on: scanOn, status: scanStatus, ok: scanOk, manual: !!settings.zonesManuelles }, lang: settings.lang, app: updates.view,
+  ...game.view(), scan: { on: scanOn, status: scanStatus, ok: scanOk, manual: !!settings.zonesMain }, lang: settings.lang, app: updates.view,
   data: { set: game.meta.set, updatedAt: game.meta.updatedAt, fetchedAt: game.meta.fetchedAt, comps: game.meta.comps.length, status: dataStatus },
   overlay: { visible: overlayVisible, locked: overlayLocked },
 });
@@ -61,52 +63,91 @@ async function grab(displayId: string | null) {
   const src = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize });
   return { src, one: src.find((s) => s.display_id === String(d.id)) ?? src[0] };
 }
-const zonesFor = (img: NativeImage): Zones => {
-  const { width, height } = img.getSize(1), strip = img.crop({ x: 0, y: 0, width, height: Math.min(80, height) });
-  return autoZones(width, height, titleBar({ data: strip.toBitmap(), width, height: strip.getSize(1).height }));
-};
+const bandOf = (img: NativeImage) => { const { width, height } = img.getSize(1), c = img.crop({ x: 0, y: 0, width, height: Math.min(80, height) }); return titleBar({ data: c.toBitmap(), width, height: c.getSize(1).height }); };
+const zonesAt = (img: NativeImage, p: Place): Zones => { const { width, height } = img.getSize(1); return autoZones(width, height, p.top, p.bottom); };
+/** Cherche le jeu dans une capture : la bonne place est celle où round, niveau et or se lisent. `quick` : sans barre des tâches. */
+async function locate(img: NativeImage, quick = false): Promise<Place | null> {
+  const list = places(img.getSize(1).height, bandOf(img), lastPlace).filter((p) => !quick || !p.bottom || p === lastPlace);
+  const p = await findPlace(list, (x) => ocr!.probe(cropOf(img), zonesAt(img, x))); if (p) lastPlace = p;
+  return p;
+}
+/** Vrai si une fenêtre de JarvisTFT recouvre une des zones : on lirait notre propre texte. */
+function covered(w: BrowserWindow | null, displayId: string, zones: Zone[]): boolean {
+  if (!w || w.isDestroyed() || !w.isVisible() || w.isMinimized()) return false;
+  const d = screen.getAllDisplays().find((x) => String(x.id) === displayId)?.bounds, b = w.getBounds(); if (!d) return false;
+  return zones.some((z) => { const x = d.x + z.x * d.width, y = d.y + z.y * d.height; return b.x < x + z.w * d.width && b.x + b.width > x && b.y < y + z.h * d.height && b.y + b.height > y; });
+}
 /** Nombre de choses reconnues : sert à trouver l'écran du jeu. */
 const scoreOf = (f: Frame) => (f.round ? 2 : 0) + (f.level ? 1 : 0) + (f.gold !== null ? 1 : 0) + (f.shop?.filter((s) => s && s !== "?").length ?? 0) + Object.keys(f.traits ?? {}).length;
 async function check(displayId: string, z: Zones): Promise<Check> {
-  const img = shots.get(displayId); if (!img) throw new Error("reprends une capture");
+  const shot = shots.get(displayId); if (!shot) throw new Error("reprends une capture");
+  const { img, place } = shot; z = { ...z, traits: place ? zonesAt(img, place).traits : [] };
   ocr ??= await Ocr.create();
   const raw: Record<string, string> = {}, f = await ocr.read(cropOf(img), z, game.meta, raw), { width: W, height: H } = img.getSize(1), m = game.meta;
   const png = (r: Zone) => img.crop({ x: Math.round(r.x * W), y: Math.round(r.y * H), width: Math.max(4, Math.round(r.w * W)), height: Math.max(4, Math.round(r.h * H)) }).toDataURL();
   const value: Record<string, string> = { round: f.round ?? "?", level: String(f.level ?? "?"), gold: String(f.gold ?? "?") };
   z.shop.forEach((_, i) => { value[`shop${i}`] = raw[`shop${i}`] ? m.units[parseSlot(raw[`shop${i}`]!, m)]?.name ?? "?" : "vide"; });
   const rows = zoneList(z).map((x) => ({ key: x.key, label: x.label, image: png(x.zone), raw: raw[x.key] ?? "", value: value[x.key]! }));
-  z.traits.forEach((t, i) => { const r = raw[`trait${i}`]; if (!r) return; const id = parseTrait(r, m); rows.push({ key: `trait${i}`, label: `Trait ${i + 1}`, image: png({ ...t.name, x: t.count.x, w: t.name.x + t.name.w - t.count.x }), raw: `${raw[`nb${i}`] ?? ""} ${r}`.trim(), value: id ? `${raw[`nb${i}`] ?? "?"} ${m.traits[id]!.name}` : "?" }); });
-  return { score: scoreOf(f), rows };
+  for (const [i, t] of (f.rows ?? []).entries()) rows.push({ key: `trait${i}`, label: `Trait ${i + 1}`, image: png({ ...t.row.wide, x: t.row.count.x, w: t.row.wide.x + t.row.wide.w - t.row.count.x }), raw: t.raw, value: `${t.n} ${m.traits[t.id]!.name}` });
+  if (place && !f.rows?.length) rows.push({ key: "trait0", label: "Traits", image: png(zonesAt(img, place).traits[0]![1]!.wide), raw: "", value: "?" });
+  return { score: scoreOf(f), rows, place: !place ? "jeu introuvable" : place.top || place.bottom ? `jeu trouvé, ${[place.top && `barre de titre de ${place.top} px`, place.bottom && `barre des tâches de ${place.bottom} px`].filter(Boolean).join(", ")}` : "jeu trouvé, plein écran" };
 }
-let blind = 0;
+let blind = 0, noRound = 0, tries = 0;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function scanStep(): Promise<string> {
+  const { src, one } = await grab(settings.zonesMain ? settings.displayId : spot?.id ?? null);
+  if (!one || one.thumbnail.isEmpty()) throw new Error("capture d'écran impossible");
+  let img = one.thumbnail;
+  // La fenêtre du jeu a changé (plein écran, autre taille) : on la cherche à nouveau.
+  if (spot && bandOf(img) !== spot.band) spot = null;
+  if (!spot && (!settings.zonesMain || tries % 10 === 0)) {
+    // Recherche rapide à chaque passage, complète un passage sur cinq.
+    for (const s of settings.zonesMain ? [one] : src) {
+      if (s.thumbnail.isEmpty()) continue;
+      const place = await locate(s.thumbnail, tries % 5 !== 0);
+      if (place) { spot = { id: s.display_id, place, band: bandOf(s.thumbnail) }; img = s.thumbnail; break; }
+    }
+  }
+  tries = spot ? 0 : tries + 1;
+  if (!spot && !settings.zonesMain) { scanOk = false; await wait(700); return "TFT non reconnu à l'écran"; }
+  const auto = spot ? zonesAt(img, spot.place) : null, z: Zones = settings.zonesMain ? { ...settings.zonesMain, traits: auto?.traits ?? [] } : auto!;
+  const id = spot?.id ?? one.display_id, main8 = zoneList(z).map((x) => x.zone);
+  if (main?.isFocused() && covered(main, id, main8) || overlayVisible && covered(overlay, id, main8)) { scanOk = false; return main?.isFocused() ? "En pause : cette fenêtre cache le jeu" : "En pause : l'overlay cache le round, l'or ou la boutique, déplace-le"; }
+  const hideTraits = overlayVisible && covered(overlay, id, z.traits.flatMap((r) => r.slice(1, 9).map((t) => t.name)));
+  const f = await ocr!.read(cropOf(img), hideTraits ? { ...z, traits: [] } : z, game.meta);
+  if (!scanOn) return scanStatus;
+  // Round et niveau restent affichés presque toute la partie. S'ils manquent, le jeu a peut-être changé de taille : on cherche
+  // mieux, sans lâcher la place actuelle. Si le round manque aussi longtemps, le jeu a bougé ou s'est fermé.
+  blind = f.round && f.level ? 0 : blind + 1; noRound = f.round ? 0 : noRound + 1;
+  if (spot && blind >= 10) {
+    blind = 0; const p = await locate(img), n = p && (p.top !== spot.place.top || p.bottom !== spot.place.bottom) ? await ocr!.probe(cropOf(img), zonesAt(img, p)) : 0;
+    if (n === 3) spot = { ...spot, place: p! }; else lastPlace = spot.place;
+  }
+  if (noRound > 40) { spot = null; noRound = 0; }
+  scanOk = scoreOf(f) >= 2;
+  if (game.frame(f)) push();
+  return !scanOk ? "TFT non reconnu à l'écran" : (f.shop ? "Boutique lue" : "Partie lue, boutique fermée") + (hideTraits ? ". L'overlay cache tes traits, déplace-le" : "");
+}
 async function scanLoop() {
   while (scanOn) {
-    const t0 = Date.now();
+    const t0 = Date.now(), ok = scanOk;
     try {
       ocr ??= await Ocr.create();
-      const { src, one } = await grab(settings.zonesManuelles ? settings.displayId : found);
-      if (!one || one.thumbnail.isEmpty()) throw new Error("capture d'écran impossible");
-      let f: Frame;
-      if (settings.zonesManuelles) f = await ocr.read(cropOf(one.thumbnail), settings.zonesManuelles, game.meta);
-      else if (found) f = await ocr.read(cropOf(one.thumbnail), zonesFor(one.thumbnail), game.meta);
-      else {
-        // Plusieurs écrans : on garde celui où l'on reconnaît une partie.
-        const all = [];
-        for (const s of src) if (!s.thumbnail.isEmpty()) all.push({ s, f: await ocr.read(cropOf(s.thumbnail), zonesFor(s.thumbnail), game.meta) });
-        const best = all.sort((a, b) => scoreOf(b.f) - scoreOf(a.f))[0]!;
-        f = best.f; if (scoreOf(f) >= 3) found = best.s.display_id;
-      }
-      if (!scanOn) break;
-      blind = scoreOf(f) >= 2 ? 0 : blind + 1; if (blind > 25) { found = null; blind = 0; }
-      scanOk = scoreOf(f) >= 2;
-      const status = f.shop ? "Boutique lue" : scanOk ? "Partie lue, boutique fermée" : "TFT non reconnu à l'écran";
-      const changed = game.frame(f);
-      if (changed || status !== scanStatus) { scanStatus = status; push(); }
-    } catch (e) { scanStatus = `Erreur de lecture : ${(e as Error).message}`; push(); await new Promise((r) => setTimeout(r, 3000)); }
-    await new Promise((r) => setTimeout(r, Math.max(60, SCAN_MS - (Date.now() - t0))));
+      const status = await scanStep(); if (!scanOn) break;
+      if (status !== scanStatus || ok !== scanOk) { scanStatus = status; push(); }
+    } catch (e) { scanStatus = `Erreur de lecture : ${(e as Error).message}`; push(); await wait(3000); }
+    await wait(Math.max(60, SCAN_MS - (Date.now() - t0)));
   }
 }
-function setScan(on: boolean) { if (on === scanOn) return; scanOn = on; scanOk = false; found = null; scanStatus = on ? "Démarrage…" : "Arrêtée"; push(); if (on) void scanLoop(); else updates.resume(); }
+/** Enregistre la capture dans Images/JarvisTFT, sans la colonne des joueurs, pour signaler une erreur de lecture. */
+function saveShot(displayId: string) {
+  const img = shots.get(displayId)?.img; if (!img) return;
+  const { width, height } = img.getSize(1), px = img.toBitmap(), from = Math.round(width * 0.85), y0 = Math.round(height * 0.08), y1 = Math.round(height * 0.8);
+  for (let y = y0; y < y1; y++) px.fill(0, (y * width + from) * 4, (y + 1) * width * 4);
+  const dir = join(app.getPath("pictures"), "JarvisTFT"), f = join(dir, `capture-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`);
+  mkdirSync(dir, { recursive: true }); writeFileSync(f, nativeImage.createFromBitmap(px, { width, height }).toPNG()); shell.showItemInFolder(f);
+}
+function setScan(on: boolean) { if (on === scanOn) return; scanOn = on; scanOk = false; spot = null; tries = 0; scanStatus = on ? "Démarrage…" : "Arrêtée"; push(); if (on) void scanLoop(); else updates.resume(); }
 
 const web = { preload: join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true };
 function openOverlay() {
@@ -131,23 +172,29 @@ function command(c: Command) {
   if (c.type === "scan") setScan(c.on);
   else if (c.type === "overlay") { if (c.visible !== undefined) toggleOverlay(c.visible); if (c.locked !== undefined) lockOverlay(c.locked); }
   else if (c.type === "overlayFocus") { overlay?.setFocusable(c.on); if (c.on) overlay?.focus(); }
+  else if (c.type === "saveShot") saveShot(c.displayId);
   else if (c.type === "refresh") void refresh();
   else if (c.type === "appCheck") updates.check();
   else if (c.type === "appInstall") updates.install();
   else if (c.type === "lang") { settings.lang = c.lang; save("reglages.json", settings); game.setMeta(localize(game.meta, c.lang)); for (const w of windows()) w.webContents.send("meta"); push(); }
-  else if (c.type === "zones") { settings.zonesManuelles = c.zones; found = null; settings.displayId = c.displayId; save("reglages.json", settings); push(); }
+  else if (c.type === "zones") { settings.zonesMain = c.zones; spot = null; tries = 0; settings.displayId = c.displayId; save("reglages.json", settings); push(); }
 }
 
 void app.whenReady().then(() => {
-  settings = { zonesManuelles: null, lang: "en", displayId: null, overlay: null, ...load<Partial<Settings>>("reglages.json", {}) };
+  settings = { zonesMain: null, lang: "en", displayId: null, overlay: null, ...load<Partial<Settings>>("reglages.json", {}) };
   game = new Session(localize(loadMeta(), settings.lang), load<GameLog[]>("parties.json", []));
   updates = new Updates(() => scanOn, () => push());
   electronSession.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false));
   ipcMain.handle("meta", () => game.meta); ipcMain.handle("view", view); ipcMain.handle("history", () => game.history());
   ipcMain.handle("capture", async (): Promise<Shot[]> => {
     const { src } = await grab(null);
-    shots = new Map(src.map((s) => [s.display_id, s.thumbnail]));
-    return src.map((s) => ({ image: s.thumbnail.toDataURL(), displayId: s.display_id, zones: settings.zonesManuelles && s.display_id === settings.displayId ? settings.zonesManuelles : zonesFor(s.thumbnail) }));
+    ocr ??= await Ocr.create(); shots = new Map();
+    const out: Shot[] = [];
+    for (const s of src) {
+      const img = s.thumbnail, place = await locate(img); shots.set(s.display_id, { img, place });
+      out.push({ image: img.toDataURL(), displayId: s.display_id, zones: settings.zonesMain && s.display_id === settings.displayId ? settings.zonesMain : zonesAt(img, place ?? { top: bandOf(img), bottom: 0 }) });
+    }
+    return out;
   });
   ipcMain.handle("check", (_e, displayId: string, z: Zones) => check(displayId, z));
   ipcMain.on("command", (_e, c: Command) => command(c));

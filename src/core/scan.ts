@@ -3,38 +3,69 @@ import { matchName, matchUnit } from "./names";
 
 /** Rectangle en fractions de l'écran. */
 export interface Zone { x: number; y: number; w: number; h: number }
-export interface Zones { round: Zone; level: Zone; gold: Zone; shop: Zone[]; traits: { count: Zone; name: Zone }[] }
+export interface Zones { round: Zone; level: Zone; gold: Zone; shop: Zone[]; traits: TraitRow[][] }
+/** Une ligne du panneau de traits. Un trait inactif n'a pas de pastille : son nom commence plus à gauche, son nombre est dessous. */
+export interface TraitRow { count: Zone; name: Zone; wide: Zone; under: Zone }
 
 /**
  * Place les zones d'après la disposition de l'interface du Set 19, relevée sur une vraie capture (1920 x 1080 avec
  * barre de titre). La boutique est ancrée en bas au centre, le round en haut au centre, les traits à gauche.
  * `top` est la hauteur de la barre de titre de la fenêtre, 0 en plein écran.
  */
-export function autoZones(W: number, H: number, top = 0): Zones {
-  const k = (H - top) / 1050, z = (x: number, y: number, w: number, h: number): Zone => ({ x: x / W, y: y / H, w: w / W, h: h / H });
-  const low = (dx: number, up: number, w: number, h: number) => z(W / 2 + dx * k, H - up * k, w * k, h * k);
-  const mid = top + (H - top) / 2;
+export function autoZones(W: number, H: number, top = 0, bottom = 0): Zones {
+  const k = (H - top - bottom) / 1050, end = H - bottom, z = (x: number, y: number, w: number, h: number): Zone => ({ x: x / W, y: y / H, w: w / W, h: h / H });
+  const low = (dx: number, up: number, w: number, h: number) => z(W / 2 + dx * k, end - up * k, w * k, h * k);
+  const mid = top + (end - top) / 2;
+  const rows = (first: number) => Array.from({ length: 11 }, (_, i) => { const y = mid + (first + 52.2 * i) * k; return { count: z(106 * k, y + 2 * k, 27 * k, 34 * k), name: z(133 * k, y + 1 * k, 150 * k, 28 * k), wide: z(110 * k, y + 1 * k, 173 * k, 28 * k), under: z(110 * k, y + 25 * k, 40 * k, 22 * k) }; });
   return {
     round: z(W / 2 - 199 * k, top + 4 * k, 58 * k, 26 * k),
     level: low(-670, 186, 82, 27), gold: low(-38, 186, 76, 29),
     shop: [0, 1, 2, 3, 4].map((i) => low(-464 + 198 * i, 26, 146, 25)),
-    traits: Array.from({ length: 10 }, (_, i) => { const y = mid + (-274 + 52.2 * i) * k; return { count: z(106 * k, y + 2 * k, 27 * k, 34 * k), name: z(133 * k, y + 1 * k, 150 * k, 28 * k) }; }),
+    // Selon le nombre de traits, les lignes peuvent être décalées d'une demi-hauteur : on prévoit les deux cas.
+    traits: [rows(-326.2), rows(-300.1)],
   };
+}
+/** Place du jeu dans la capture : pixels occupés au-dessus (barre de titre) et en dessous (barre des tâches). */
+export interface Place { top: number; bottom: number }
+/** Places possibles, de la plus probable à la moins probable. La bonne est celle où round, niveau et or se lisent tous. */
+export function places(H: number, band: number, last?: Place | null): Place[] {
+  const out: Place[] = last ? [last] : [];
+  for (const bottom of [0, 48, 40, 60, 72]) for (const top of [band, 0, 30, 38, 46, 23]) if (top + bottom < H / 4 && !out.some((p) => p.top === top && p.bottom === bottom)) out.push({ top, bottom });
+  return out;
+}
+/** Essaie les places dans l'ordre. `probe` compte les valeurs lisibles, de 0 à 3 ; à défaut de 3, la meilleure à partir de 2. */
+export async function findPlace(list: Place[], probe: (p: Place) => Promise<number>): Promise<Place | null> {
+  let best: Place | null = null, top = 1;
+  for (const p of list) { const n = await probe(p); if (n === 3) return p; if (n > top) { best = p; top = n; } }
+  return best;
 }
 export const zoneList = (z: Zones): { key: string; label: string; zone: Zone }[] => [
   { key: "round", label: "Round", zone: z.round }, { key: "level", label: "Niveau", zone: z.level }, { key: "gold", label: "Or", zone: z.gold },
   ...z.shop.map((zone, i) => ({ key: `shop${i}`, label: `Nom, case ${i + 1}`, zone })),
 ];
 
-/** Hauteur de la barre de titre Windows : premières lignes unies sur toute la largeur. 0 s'il n'y en a pas. */
+/** Bas de la barre de titre Windows : première bande unie sur toute la largeur, même si une ou deux lignes la précèdent. 0 s'il n'y en a pas. */
 export function titleBar(p: Pixels): number {
-  let y = 0;
-  for (; y < p.height; y++) {
+  let from = 0;
+  for (let y = 0; y < p.height; y++) {
     const lo = [255, 255, 255], hi = [0, 0, 0];
     for (let i = 0; i < 60; i++) { const o = (y * p.width + Math.floor(p.width * (0.15 + 0.012 * i))) * 4; for (let c = 0; c < 3; c++) { const v = p.data[o + c]!; if (v < lo[c]!) lo[c] = v; if (v > hi[c]!) hi[c] = v; } }
-    if (hi.some((h, c) => h - lo[c]! > 24)) break;
+    if (hi.some((h, c) => h - lo[c]! > 24)) { if (y - from >= 18) return y; from = y + 1; if (from > 12) return 0; }
   }
-  return y >= 18 && y < p.height ? y : 0;
+  return 0;
+}
+
+/** Clarté du texte d'une zone : celle des 3 % de pixels les plus clairs. */
+export function clarity(p: Pixels): number { const a = Array.from({ length: p.width * p.height }, (_, i) => ink(p.data, i)).sort((x, y) => x - y); return a[Math.floor(a.length * 0.97)] ?? 0; }
+
+/** Efface la pièce dorée à côté de l'or : elle ressemble à un 9. Les chiffres sont presque blancs, elle est nettement colorée. */
+export function dropCoin(p: Pixels): Pixels {
+  const { width: w, height: h } = p, data = new Uint8Array(p.data), tint = (i: number) => Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!);
+  let last = -1;
+  for (let x = 0; x < w; x++) { let n = 0; for (let y = 0; y < h; y++) { const i = (y * w + x) * 4; if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) > 130 && tint(i) > 48) n++; } if (n >= 3 && (last < 0 || x - last <= 4)) last = x; }
+  // La pièce est à gauche des chiffres : on noircit tout jusqu'à son bord droit.
+  if (last >= 0) for (let y = 0; y < h; y++) for (let x = 0; x <= Math.min(w - 1, last + 1); x++) { const i = (y * w + x) * 4; data[i] = data[i + 1] = data[i + 2] = 20; }
+  return { data, width: w, height: h };
 }
 
 export interface Pixels { data: Uint8Array | Uint8ClampedArray; width: number; height: number }

@@ -10,7 +10,7 @@ export const SHOP_ODDS: Record<number, number[]> = {
   9: [10, 17, 25, 33, 15], 10: [5, 10, 20, 40, 25],
 };
 /** XP pour passer du niveau indiqué au suivant. */
-export const XP_NEXT: Record<number, number> = { 1: 2, 2: 2, 3: 6, 4: 10, 5: 20, 6: 36, 7: 60, 8: 68, 9: 68 };
+export const XP_NEXT: Record<number, number> = { 1: 2, 2: 2, 3: 6, 4: 10, 5: 20, 6: 36, 7: 60, 8: 66, 9: 68 };
 export const POOL = [30, 25, 18, 10, 9];
 export const REROLL_COST = 2;
 export const SHOP_SLOTS = 5;
