@@ -7,7 +7,7 @@ export interface Zones { round: Zone; level: Zone; gold: Zone; shop: Zone[]; tra
   /** Terrain et banc des champions, puis les dix cases d'objets à gauche. `k` : échelle de l'interface. */
   board: Zone; bench: Zone[]; k: number }
 /** Une ligne du panneau de traits. Un trait inactif n'a pas de pastille : son nom commence plus à gauche, son nombre est dessous. */
-export interface TraitRow { count: Zone; name: Zone; wide: Zone; under: Zone }
+export interface TraitRow { count: Zone; name: Zone; wide: Zone; under: Zone; /** Icône hexagonale, présente même si le texte est grisé. */ hex: Zone }
 
 /**
  * Place les zones d'après la disposition de l'interface du Set 19, relevée sur une vraie capture (1920 x 1080 avec
@@ -18,7 +18,7 @@ export function autoZones(W: number, H: number, top = 0, bottom = 0): Zones {
   const k = (H - top - bottom) / 1050, end = H - bottom, z = (x: number, y: number, w: number, h: number): Zone => ({ x: x / W, y: y / H, w: w / W, h: h / H });
   const low = (dx: number, up: number, w: number, h: number) => z(W / 2 + dx * k, end - up * k, w * k, h * k);
   const mid = top + (end - top) / 2;
-  const rows = (first: number) => Array.from({ length: 11 }, (_, i) => { const y = mid + (first + 52.2 * i) * k; return { count: z(106 * k, y + 2 * k, 27 * k, 34 * k), name: z(133 * k, y + 1 * k, 150 * k, 28 * k), wide: z(110 * k, y + 1 * k, 173 * k, 28 * k), under: z(110 * k, y + 25 * k, 40 * k, 22 * k) }; });
+  const rows = (first: number) => Array.from({ length: 11 }, (_, i) => { const y = mid + (first + 52.2 * i) * k; return { count: z(106 * k, y + 2 * k, 27 * k, 34 * k), name: z(133 * k, y + 1 * k, 150 * k, 28 * k), wide: z(110 * k, y + 1 * k, 173 * k, 28 * k), under: z(110 * k, y + 25 * k, 40 * k, 22 * k), hex: z(53.5 * k, y - 0.5 * k, 56 * k, 56 * k) }; });
   return {
     round: z(W / 2 - 199 * k, top + 4 * k, 58 * k, 26 * k),
     level: low(-670, 186, 82, 27), gold: low(-38, 186, 76, 29),
@@ -137,3 +137,18 @@ export const parseTrait = (t: string, meta: Meta): string | null => {
   for (const x of [w, w.slice(0, -1), w.slice(1), w.slice(1, -1)]) { const m = x.length ? matchName(x.join(" "), all, true) : null; if (m) return m; }
   return null;
 };
+
+const HEX = Array.from({ length: 6 }, (_, i) => [Math.cos(Math.PI / 2 + (Math.PI / 3) * i), -Math.sin(Math.PI / 2 + (Math.PI / 3) * i)] as const);
+const EDGE = HEX.flatMap((a, i) => { const b = HEX[(i + 1) % 6]!; return Array.from({ length: 7 }, (_, j) => { const t = 0.12 + (0.76 * j) / 6; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as const; }); });
+/** Présence d'un hexagone au centre de l'extrait, de 0 à 1 : un bord clair entouré d'un contour noir, sur tout le tour. */
+export function hexagon(p: Pixels): number {
+  const k = p.width / 56, { data: d, width: W, height: H } = p, r = p.bgr ? 2 : 0;
+  const L = (x: number, y: number) => { x = Math.min(W - 1.001, Math.max(0, x)); y = Math.min(H - 1.001, Math.max(0, y)); const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, g = (u: number, v: number) => { const o = (Math.min(H - 1, v) * W + Math.min(W - 1, u)) * 4; return d[o + r]! * 0.299 + d[o + 1]! * 0.587 + d[o + 2 - r]! * 0.114; }; return g(i, j) * (1 - a) * (1 - b) + g(i + 1, j) * a * (1 - b) + g(i, j + 1) * (1 - a) * b + g(i + 1, j + 1) * a * b; };
+  let best = 0;
+  for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (const R of [16, 17, 18]) {
+    const cx = W / 2 + dx * k, cy = H / 2 + dy * k; let n = 0;
+    for (const [ex, ey] of EDGE) { const inn = L(cx + ex * R * k, cy + ey * R * k), out = L(cx + ex * (R + 4) * k, cy + ey * (R + 4) * k); if (out < 45 && inn > out * 1.25 + 8) n++; }
+    best = Math.max(best, n / EDGE.length); if (best === 1) return 1;
+  }
+  return best;
+}

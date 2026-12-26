@@ -1,7 +1,7 @@
 import { createWorker, PSM, type Worker } from "tesseract.js";
 import { dirname, join } from "node:path";
 import type { Frame } from "../core/tracker";
-import { clarity, contrast, dropCoin, parseLevel, parseNumber, parseRound, parseSlot, parseTrait, toOcrImage, type Pixels, type TraitRow, type Zone, type Zones } from "../core/scan";
+import { clarity, contrast, dropCoin, hexagon, parseLevel, parseNumber, parseRound, parseSlot, parseTrait, toOcrImage, type Pixels, type TraitRow, type Zone, type Zones } from "../core/scan";
 import type { Meta } from "../core/types";
 
 const unpacked = (p: string) => p.replace("app.asar" + (p.includes("\\") ? "\\" : "/"), "app.asar.unpacked" + (p.includes("\\") ? "\\" : "/"));
@@ -15,6 +15,8 @@ const UNREAD = "…";
 export class Ocr {
   private text!: Worker; private digits!: Worker; private side!: Worker;
   private job: Promise<void> | null = null; private latest: ReadTrait[] | null = null;
+  /** Lignes du panneau repérées à leur icône, null si aucune ne l'est. */
+  private seen: number | null = null;
   private nextTraits = 0;
   private cache = new Map<string, { hash: number; text: string }>();
   static async create(): Promise<Ocr> {
@@ -48,12 +50,19 @@ export class Ocr {
     return Number(!!parseRound(round)) + Number(/(l\s?v|n\s?i\s?v)\D{0,5}\d/i.test(level) && !!parseLevel(level)) + Number(parseNumber(gold, 300) !== null);
   }
   private phase = 0;
+  /** Lignes présentes dans chacune des deux séries de positions, d'après leur icône. */
+  private present(crop: Crop, lists: Zones["traits"]): { phase: number; rows: Set<number> } | null {
+    const on = lists.map((l) => new Set(l.flatMap((t, i) => (hexagon(crop(t.hex)) >= 0.5 ? [i] : [])))), phase = (on[1]?.size ?? 0) > (on[0]?.size ?? 0) ? 1 : 0;
+    return on[phase]?.size ? { phase, rows: on[phase]! } : null;
+  }
   /** Lignes du panneau de traits, dans celle des deux séries de positions qui donne des noms connus. */
   async traits(crop: Crop, lists: Zones["traits"], meta: Meta): Promise<ReadTrait[]> {
+    const icons = this.present(crop, lists); this.seen = icons?.rows.size ?? null;
     const w = this.side, read = async (ph: number) => {
       const out: ReadTrait[] = [];
       let miss = 0, ref = 0;
       for (const [i, t] of (lists[ph] ?? []).entries()) {
+        if (icons && !icons.rows.has(i)) continue;
         const k = `trait${ph}-${i}`, text = await this.one(crop, k, t.name, w);
         // Un trait inactif est écrit en gris, sans pastille ; un actif est presque blanc. Les actifs sont en haut : ils servent
         // de référence si l'image est globalement plus sombre.
@@ -63,12 +72,13 @@ export class Ocr {
         if (id) n = parseNumber(await this.one(crop, k + "n", t.count, this.digits), 12) ?? parseNumber(await this.one(crop, k + "n", t.count, w), 12);
         if (!active) n = null;
         if (!n && (id = parseTrait((raw = await this.one(crop, k + "l", t.wide, w)), meta))) n = Number(/^\D*(\d)\s*[/7|lI]\s*\d/.exec(await this.one(crop, k + "s", t.under, w))?.[1] ?? 0);
-        if (!id) { if (out.length && ++miss === 2) break; continue; }
+        if (!id) { if (!icons && out.length && ++miss === 2) break; continue; }
         miss = 0; ref = Math.max(ref, light);
         if (n && !out.some((x) => x.id === id)) out.push({ id, n, raw, row: t });
       }
       return out;
     };
+    if (icons) { this.phase = icons.phase; return read(icons.phase); }
     const a = await read(this.phase); if (a.length >= 2) return a;
     const b = await read(1 - this.phase); if (b.length <= a.length) return a;
     this.phase = 1 - this.phase; return b;
@@ -87,7 +97,7 @@ export class Ocr {
     const shop = shopText.map((t) => (t ? parseSlot(t, meta) : null));
     // Boutique fermée ou combat : rien de lisible, on n'interprète pas.
     const readable = shop.some((s) => s && s !== "?");
-    return { round: parseRound(round), level: parseLevel(level), gold: parseNumber(gold, 300), shop: readable ? shop : null, traits: rows.length ? Object.fromEntries(rows.map((r) => [r.id, r.n])) : null, ...(raw ? { rows } : {}) };
+    return { round: parseRound(round), level: parseLevel(level), gold: parseNumber(gold, 300), shop: readable ? shop : null, traits: rows.length ? Object.fromEntries(rows.map((r) => [r.id, r.n])) : null, traitRows: rows.length ? this.seen : null, ...(raw ? { rows } : {}) };
   }
   async close() { await Promise.all([this.text.terminate(), this.digits.terminate(), this.side.terminate()]); }
 }

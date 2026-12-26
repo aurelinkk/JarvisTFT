@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PNG } from "pngjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { autoZones, dropCoin, findPlace, places, parseLevel, parseNumber, parseRound, titleBar } from "../src/core/scan";
+import { autoZones, dropCoin, findPlace, hexagon, places, parseLevel, parseNumber, parseRound, titleBar } from "../src/core/scan";
 import { Ocr } from "../src/main/ocr";
 import { cropper } from "./captures/outils";
 const meta = JSON.parse(readFileSync("data/meta.json", "utf8")), truth = JSON.parse(readFileSync("test/captures/truth.json", "utf8"));
@@ -15,7 +15,7 @@ const read = async (img: PNG) => { const p = (await find(img)) ?? { top: 0, bott
 
 describe("lecture d'écran", () => {
   for (const t of truth) it(`${t.f} : tout est lu, zones trouvées automatiquement`, async () => {
-    const f = await read(png(t.f));
+    const { traitRows: _, ...f } = await read(png(t.f));
     expect(f).toEqual({ round: t.round, level: t.level, gold: t.gold, shop: t.shop, traits: t.traits });
   }, 20000);
   // Extraits d'une vraie partie, agrandis depuis une image réduite : les noms recouverts par un cadre ont été retirés.
@@ -48,5 +48,14 @@ describe("lecture d'écran", () => {
     expect(["2-1", "Étape 4 - 7", "3–5", "12", ""].map(parseRound)).toEqual(["2-1", "4-7", "3-5", null, null]);
     expect(["Lvl. 7", "Niv. 10", "0", ""].map(parseLevel)).toEqual([7, 10, null, null]);
     expect(parseNumber("5O", 300)).toBe(50); expect(parseNumber("999", 300)).toBeNull();
+  });
+});
+
+describe("lignes du panneau de traits", () => {
+  it("compte les 8 lignes des deux vraies captures à leur icône, et rien dans le vide en dessous", () => {
+    for (const [f, top] of [["vraie-capture-6-2.png", 30], ["vraie-capture.png", 27]] as const) {
+      const img = png(f), rows = autoZones(img.width, img.height, top).traits, n = rows.map((r) => r.map((t) => hexagon(cropper(img)(t.hex))));
+      const best = n.find((r) => r.filter((x) => x >= 0.5).length === 8); expect(best, `${f} ${JSON.stringify(n)}`).toBeTruthy(); expect(best!.slice(0, 1).concat(best!.slice(9)).every((x) => x < 0.4), JSON.stringify(best)).toBe(true);
+    }
   });
 });

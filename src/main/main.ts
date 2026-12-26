@@ -8,7 +8,9 @@ import type { GameLog } from "../core/report";
 import { autoZones, findPlace, parseSlot, places, titleBar, zoneList, type Pixels, type Place, type Zone, type Zones } from "../core/scan";
 import { Session } from "../core/session";
 import type { Frame } from "../core/tracker";
-import type { Lang, Meta } from "../core/types";
+import { buildModel } from "../core/score";
+import { readTeam } from "../core/team";
+import { emptyState, type Lang, type Meta } from "../core/types";
 import { Updates } from "./maj";
 import { Ocr } from "./ocr";
 
@@ -106,6 +108,11 @@ async function check(displayId: string, z: Zones): Promise<Check> {
     if (!board) rows.push({ key: "items", label: "Objets portés", image: png({ ...auto.board, h: auto.board.h / 20 }), raw: "", value: "non lus : combat ou board vide" });
     for (const [i, s] of (board?.strips ?? []).entries()) rows.push({ key: `items${i}`, label: `Champion équipé ${i + 1}`, image: png({ x: auto.board.x + s.x / W, y: auto.board.y + s.y / H, w: s.w / W, h: s.h / H }), raw: s.slots.map((x) => `${Math.round(x.score * 100)} %`).join(", "), value: s.slots.map((x) => name(x.id)).join(", ") });
   }
+  if (auto && f.traits) {
+    const st = { ...emptyState(), round: f.round ?? "4-1", level: f.level ?? 8, traits: f.traits, hidden: f.traitRows ? Math.max(0, f.traitRows - Object.keys(f.traits).length) : null }, r = readTeam(st, board && !board.partial ? board.pieces : null, m, buildModel(m.comps));
+    const value = r?.deduced.best.map((id) => { const p = r.stars?.get(id), i = p ? p.indexOf(Math.max(...p)) : -1; return `${m.units[id]!.name}${p && p[i]! >= 0.8 ? ` ${"★".repeat(i + 1)}` : ""}`; }).join(", ");
+    rows.push({ key: "team", label: "Champions posés", image: png(auto.traits[0]![0]!.wide), raw: r ? `${r.deduced.exact} équipe${r.deduced.exact > 1 ? "s" : ""} avec ces traits, sûr à ${Math.round(r.deduced.p * 100)} %` : "", value: value ?? "?" });
+  }
   return { score: scoreOf(f), rows, place: !place ? "jeu introuvable" : place.top || place.bottom ? `jeu trouvé, ${[place.top && `barre de titre de ${place.top} px`, place.bottom && `barre des tâches de ${place.bottom} px`].filter(Boolean).join(", ")}` : "jeu trouvé, plein écran" };
 }
 let blind = 0, noRound = 0, tries = 0;
@@ -150,6 +157,7 @@ async function scanStep(): Promise<string> {
       const inv = inventory(board, auto.bench.map((b) => readBench(crop(b), icons)));
       inv.partial ||= !!main?.isFocused() && covered(main, id, seen) || overlayVisible && covered(overlay, id, seen);
       moved = game.inventory(inv, icons.known) || moved;
+      if (!hideTraits) moved = game.field({ pieces: inv.partial ? null : board.pieces, bench: board.bench }) || moved;
     }
   }
   if (moved) push();

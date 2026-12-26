@@ -22,6 +22,8 @@ export interface View {
 export type Command =
   | { type: "set"; round?: string; level?: number; gold?: number }
   | { type: "own"; id: string; delta: number }
+  /** Le joueur précise quel champion est sur son terrain, quand les traits ne suffisent pas. */
+  | { type: "onBoard"; id: string }
   | { type: "shop"; slot: number; id: string | null }
   | { type: "buy"; slot: number }
   | { type: "component"; id: string; delta: number }

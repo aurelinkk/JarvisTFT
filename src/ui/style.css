@@ -38,3 +38,4 @@ body.ov{background:transparent}.ovl{height:100%;display:flex;flex-direction:colu
 @media(max-width:1000px){.live,.detail{grid-template-columns:1fr}.detail>*{overflow:visible}}
 
 .learn{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--pane);padding:10px;margin-bottom:10px}.learn img{width:48px;height:48px;border-radius:4px}.learn p{margin-bottom:6px}
+.nowrap{white-space:nowrap}

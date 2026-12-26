@@ -2,7 +2,7 @@ import type { GameState, Meta } from "./types";
 import { roundIndex } from "./rules";
 
 /** Une lecture d'écran. null = illisible, ne pas interpréter. Case de boutique : null = vide, "?" = texte non reconnu. */
-export interface Frame { round: string | null; level: number | null; gold: number | null; shop: (string | null)[] | null; traits?: Record<string, number> | null }
+export interface Frame { round: string | null; level: number | null; gold: number | null; shop: (string | null)[] | null; traits?: Record<string, number> | null; /** Lignes du panneau de traits, lues ou non. */ traitRows?: number | null }
 export interface Change { bought: string[]; rerolled: boolean; newRound: boolean; newGame: boolean }
 
 /**
@@ -15,7 +15,7 @@ export class Tracker {
   private odd = { round: "", n: 0 };
   private jumps = 0;
   private oddLevel = { v: 0, n: 0 };
-  private reads: Record<string, number>[] = [];
+  private reads: Record<string, number>[] = []; private rows: number[] = [];
   constructor(private meta: Meta) {}
 
   /** Lecture qui se confirme elle-même : baisse d'or égale au prix des cases vidées, ou boutique neuve lue en entier. */
@@ -37,7 +37,7 @@ export class Tracker {
     // L'or ne bondit pas de plus de 60 d'un coup : sans doute une fenêtre posée sur le jeu. Retenu seulement si ça dure.
     if (f.gold !== null && f.gold - st.gold > 60 && st.round !== "1-1" && ++this.jumps < 12) f = { ...f, gold: null }; else this.jumps = 0;
     // Une valeur n'est retenue que si deux lectures de suite donnent la même chose.
-    const key = JSON.stringify({ ...f, traits: null });
+    const key = JSON.stringify({ ...f, traits: null, traitRows: null });
     if (key !== this.pending && !this.certain(st, f)) { this.pending = key; return out; }
     this.pending = key;
 
@@ -69,7 +69,7 @@ export class Tracker {
       }
       if (after.some(Boolean) || out.bought.length) st.shop = [...after];
     }
-    if (out.newGame) { st.owned = {}; st.components = []; st.items = []; st.augments = []; st.traits = {}; this.reads = []; st.pinned = null; st.shop = f.shop ? [...f.shop] : [null, null, null, null, null]; }
+    if (out.newGame) { st.owned = {}; st.board = []; st.maybe = []; st.components = []; st.items = []; st.augments = []; st.traits = {}; st.hidden = null; this.reads = []; this.rows = []; st.pinned = null; st.shop = f.shop ? [...f.shop] : [null, null, null, null, null]; }
     for (const u of out.bought) st.owned[u] = (st.owned[u] ?? 0) + 1;
     if (f.round) st.round = f.round;
     if (out.newGame) { st.level = f.level ?? 1; this.oddLevel = { v: 0, n: 0 }; }
@@ -88,6 +88,9 @@ export class Tracker {
         if (sure) next[id] = sure; else if (st.traits[id] && seen.length >= 2) next[id] = st.traits[id]!;
       }
       if (this.reads.length >= 3) st.traits = next;
+      // Lignes vues à leur icône mais dont le nom n'a pas été lu : la déduction des champions en tient compte.
+      this.rows = f.traitRows ? [...this.rows, f.traitRows].slice(-3) : [];
+      st.hidden = this.rows.length === 3 && this.rows.every((n) => n === this.rows[0]) ? Math.max(0, this.rows[0]! - Object.keys(st.traits).length) : null;
     }
     if (f.gold !== null && f.gold >= 0 && f.gold <= 300) st.gold = f.gold;
     return out;

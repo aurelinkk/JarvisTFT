@@ -41,7 +41,7 @@ export function buildModel(comps: Comp[]): Model {
 }
 
 /** Poids du board final face au board de début : 0 en stage 1-2, 1 à partir du 4-5. */
-const lateness = (round: string) => Math.min(1, Math.max(0, (roundIndex(round) - 21) / 24));
+export const lateness = (round: string) => Math.min(1, Math.max(0, (roundIndex(round) - 21) / 24));
 const EPS = 0.03;
 const lift = (p: number, all: number) => Math.max(-1.5, Math.min(3, Math.log((p + EPS) / (all + EPS))));
 

@@ -57,6 +57,10 @@ export interface GameState {
   gold: number;
   /** Nombre d'exemplaires possédés par champion (3 = 2 étoiles, 9 = 3 étoiles). */
   owned: Record<string, number>;
+  /** Champions posés sur le terrain, déduits des traits. `star` null : étoiles incertaines. */
+  board: { id: string; star: number | null }[];
+  /** Champions possibles entre lesquels les traits ne tranchent pas. */
+  maybe: string[];
   shop: (string | null)[];
   /** Composants en réserve, avec répétitions. */
   components: string[];
@@ -65,10 +69,12 @@ export interface GameState {
   augments: string[];
   /** Traits lus à gauche de l'écran, avec leur nombre. */
   traits: Record<string, number>;
+  /** Lignes de trait présentes à l'écran mais illisibles. null : on ne sait pas. */
+  hidden: number | null;
   /** Compo épinglée par le joueur. */
   pinned: string | null;
 }
 export const emptyState = (): GameState => ({
-  round: "1-1", level: 1, gold: 0, owned: {}, shop: [null, null, null, null, null],
-  components: [], items: [], augments: [], traits: {}, pinned: null,
+  round: "1-1", level: 1, gold: 0, owned: {}, board: [], maybe: [], shop: [null, null, null, null, null],
+  components: [], items: [], augments: [], traits: {}, hidden: null, pinned: null,
 });

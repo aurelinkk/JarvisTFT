@@ -1,4 +1,5 @@
 import type { Pixels } from "./scan";
+import type { Piece } from "./stars";
 
 /** Icônes de référence : SIDE x SIDE pixels RVB, en base64. */
 export const SIDE = 20;
@@ -67,7 +68,8 @@ export function healthBars(p: Pixels, k: number, enemy = false): Bar[] {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x += hop) {
     if (!on((y * W + x) * 4)) continue;
     let a = x, b = x, miss = 0;
-    while (a > 0 && on((y * W + a - 1) * 4)) a--;
+    // Les graduations de la barre coupent le vert : on les enjambe des deux côtés.
+    for (let q = x - 1, m = 0; q >= 0 && m <= gap; q--) if (on((y * W + q) * 4)) { a = q; m = 0; } else m++;
     for (let q = x + 1; q < W && miss <= gap; q++) if (on((y * W + q) * 4)) { b = q; miss = 0; } else miss++;
     const w = b - a + 1; x = b + 1;
     if (w < min) continue;
@@ -90,11 +92,20 @@ export interface Slot { id: string | null; score: number; rgb?: string }
 /** Objets d'un champion, ou d'une case du banc, avec leur place en pixels dans l'extrait lu. */
 export interface Strip { x: number; y: number; w: number; h: number; slots: Slot[] }
 /** `partial` : des champions ont pu échapper à la lecture, une absence ne prouve rien. */
-export interface BoardRead { strips: Strip[]; partial: boolean }
+export interface BoardRead { strips: Strip[]; partial: boolean; /** Champions posés, puis nombre de champions au banc. */ pieces: Piece[]; bench: number }
+/** Étoiles, d'après la couleur du repère à gauche de la barre : bronze, argent ou or. */
+export function starColor(p: Pixels, b: Bar, k: number): number {
+  const px: number[][] = [], r = p.bgr ? 2 : 0;
+  for (let y = Math.round(b.y); y < b.y + 4 * k; y++) for (let x = Math.round(b.x - 7 * k); x < b.x - 3 * k; x++) { if (x < 0 || y >= p.height) continue; const o = (y * p.width + x) * 4; px.push([p.data[o + r]!, p.data[o + 1]!, p.data[o + 2 - r]!]); }
+  const top = px.sort((a, c) => c[0]! + c[1]! + c[2]! - a[0]! - a[1]! - a[2]!).slice(0, Math.max(3, Math.round(px.length / 3))), m = [0, 1, 2].map((c) => top.reduce((s, q) => s + q[c]!, 0) / (top.length || 1));
+  return m[2]! > m[0]! ? 2 : m[1]! / (m[0]! || 1) > 0.88 ? 3 : 1;
+}
+/** Hauteur, dans l'extrait du terrain, sous laquelle une barre est celle d'un champion au banc. */
+const BENCH_Y = 598;
 
 /** Objets portés. null pendant un combat : des champions morts donneraient un inventaire incomplet. */
 export function readBoard(p: Pixels, k: number, icons: Icons): BoardRead | null {
-  const bars = healthBars(p, k), hurt = bars.filter((b) => b.w < 57 * k).length, strips: Strip[] = [];
+  const bars = healthBars(p, k), hurt = bars.filter((b) => b.w < 57 * k).length, strips: Strip[] = [], pieces: Piece[] = []; let bench = 0;
   if (!bars.length || hurt >= 2) return null;
   for (const b of bars) {
     const slots: Slot[] = [], w = 23 * k, y = b.y + 12 * k;
@@ -102,9 +113,10 @@ export function readBoard(p: Pixels, k: number, icons: Icons): BoardRead | null 
       const x = b.x + (-9.5 + 25.4 * i) * k, m = icons.best(p, x, y, w, "board");
       if (m.score >= SURE) slots.push(m); else if (framed(p, x, y, w)) slots.push({ id: null, score: m.score, rgb: thumb(p, x, y, w) }); else break;
     }
+    if (b.y > BENCH_Y * k) bench++; else pieces.push({ star: starColor(p, b, k), items: slots.map((s) => s.id ?? "?") });
     if (slots.length) strips.push({ x: b.x - 11 * k, y: y - 2 * k, w: 79 * k, h: 27 * k, slots });
   }
-  return { strips, partial: hurt > 0 || healthBars(p, k, true).length > 0 };
+  return { strips, pieces, bench, partial: hurt > 0 || healthBars(p, k, true).length > 0 };
 }
 /** Une case du banc d'objets. null si elle est vide. */
 export function readBench(p: Pixels, icons: Icons): Slot | null {

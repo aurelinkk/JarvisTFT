@@ -27,7 +27,7 @@ describe("lecture des objets", () => {
     expect(a.slice(0, 2).every((s) => s?.id?.startsWith(IGNORED))).toBe(true); expect(a.slice(2)).toEqual(Array(8).fill(null));
     const b = bench(png("vraie-capture-banc.png"));
     expect(b[1]!.id).toBe("DA_Component_BFSword"); expect(b[2]!.id).toBeNull(); expect(b.slice(3)).toEqual(Array(7).fill(null));
-    expect(inventory({ strips: [], partial: false }, b)).toMatchObject({ items: [], parts: ["DA_Component_BFSword"], unknown: [b[2]!.rgb] });
+    expect(inventory({ strips: [], pieces: [], bench: 0, partial: false }, b)).toMatchObject({ items: [], parts: ["DA_Component_BFSword"], unknown: [b[2]!.rgb] });
   });
   it("une icône nommée par le joueur est reconnue ensuite", () => {
     const img = png("vraie-capture-banc.png"), rgb = bench(img)[2]!.rgb!, taught = new Icons(file, { DA_Bard19_UniqueItem: rgb });

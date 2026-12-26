@@ -44,6 +44,12 @@ function plan() {
 const unknown = () => v.live.known || v.state.round < "2" ? "" : isOverlay ? `<p class="hot">Board pas encore lu : classement peu fiable.</p>` : `<p class="hot" style="margin-bottom:10px">Ton board n'est pas encore lu : le classement ne se base que sur la boutique et la méta. Lance la lecture, ou ajoute tes champions à gauche.</p>`;
 const finder = (kind: string, ph: string) => `<div class="find"><input id="f-${kind}" data-find="${kind}" placeholder="${ph}" autocomplete="off"><ul id="r-${kind}"></ul></div>`;
 
+/** Champions posés, déduits des traits, et choix à faire quand deux équipes donnent les mêmes traits. */
+function onBoard() {
+  const s = v.state; if (!s.board.length && !s.maybe.length) return "";
+  const list = s.board.map((b) => `<span class="nowrap">${esc(meta.units[b.id]?.name)} ${b.star ? `<span class="stars">${"★".repeat(b.star)}</span>` : `<span class="dim">★ ?</span>`}</span>`).join(", ");
+  return `<p>Sur ton board : ${list || "à préciser"}</p>${s.maybe.length ? `<p class="row" style="margin-top:6px"><span>Tu as lequel ?</span>${s.maybe.map((id) => `<button data-here="${id}">${esc(meta.units[id]?.name)}</button>`).join("")}</p>` : ""}<p class="dim" style="margin:4px 0 10px">Trouvés grâce à tes traits et à tes barres de vie. Un faux ? Clique sur son − plus bas.</p>`;
+}
 /** Un objet présent à l'écran mais absent des icônes connues : le joueur le nomme une fois pour toutes. */
 function learn() {
   const u = v.unknownItems[0]; if (!u) return "";
@@ -56,7 +62,7 @@ function partie() {
   <p class="gap row" style="margin-top:12px"><button class="${v.scan.on ? "" : "main"}" data-act="scan">${v.scan.on ? "Arrêter la lecture" : "Lire l'écran"}</button><button data-act="overlay">${v.overlay.visible ? "Masquer l'overlay" : "Afficher l'overlay"}</button><span class="dim">${esc(v.scan.status)}</span></p>
   ${v.scan.on && !v.scan.ok ? `<p class="hot">Si ça dure, ouvre Réglages puis « Vérifier la lecture ».</p>` : ""}${Object.keys(s.traits).length ? `<p style="margin-top:8px"><span class="dim">Traits lus :</span> ${Object.entries(s.traits).map(([t, n]) => `${n} ${esc(meta.traits[t]?.name)}`).join(", ")}</p>` : ""}</section>
   <section><h2>Boutique</h2><div class="shop">${s.shop.map((id, i) => { const c = v.live.shop.find((x) => x.slot === i), u = id ? meta.units[id] : null; return u && c ? `<button class="slot ${c.makesStar ? "star" : ""}" style="--c:var(--c${u.cost})" data-buy="${i}" title="Cliquer : acheté"><b>${esc(u.name)}</b><small>${c.makesStar ? `${c.makesStar}★ possible` : c.topComps.length ? `${c.topComps.length} de ton top 5` : `${c.comps} compos`}${c.owned ? `, ${c.owned} déjà` : ""}</small></button>` : `<div class="slot"><small>vide</small></div>`; }).join("")}</div><div class="gap" style="margin-top:8px">${finder("shop", "Ajouter à la boutique à la main")}</div></section>
-  <section><h2>Mes champions</h2>${finder("own", "Drop, box ou achat : tape un nom (ex. malz) puis Entrée")}<div class="chips" style="margin-top:8px">${Object.entries(s.owned).sort((a, b) => (meta.units[b[0]]?.cost ?? 0) - (meta.units[a[0]]?.cost ?? 0)).map(([id, n]) => `<span class="chip" style="--c:var(--c${meta.units[id]?.cost})">${pic(id)}${esc(meta.units[id]?.name)} <span class="stars">${"★".repeat(starOf(n))}</span><span class="dim">×${n}</span><button data-own="${id}" data-d="-1" aria-label="Retirer">−</button><button data-own="${id}" data-d="1" aria-label="Ajouter">+</button></span>`).join("")}</div></section>
+  <section><h2>Mes champions</h2>${onBoard()}${finder("own", "Drop, box ou achat : tape un nom (ex. malz) puis Entrée")}<div class="chips" style="margin-top:8px">${Object.entries(s.owned).sort((a, b) => (meta.units[b[0]]?.cost ?? 0) - (meta.units[a[0]]?.cost ?? 0)).map(([id, n]) => `<span class="chip" style="--c:var(--c${meta.units[id]?.cost})">${pic(id)}${esc(meta.units[id]?.name)} <span class="stars">${"★".repeat(starOf(n))}</span><span class="dim">×${n}</span><button data-own="${id}" data-d="-1" aria-label="Retirer">−</button><button data-own="${id}" data-d="1" aria-label="Ajouter">+</button></span>`).join("")}</div></section>
   <section><h2>Objets</h2>${v.scan.on ? `<p class="dim" style="margin-bottom:8px">Lus tout seuls entre les combats, sur tes champions et dans ton banc d'objets.</p>` : ""}${learn()}<div class="parts">${PARTS.map(([id, n]) => { const k = s.components.filter((c) => c === `DA_Component_${id}`).length; return `<button data-part="DA_Component_${id}" class="${k ? "on" : ""}" title="Clic : ajouter. Clic droit : retirer">${n}${k ? ` ×${k}` : ""}</button>`; }).join("")}</div>
   <div class="gap" style="margin-top:8px">${finder("item", "Ajouter un objet assemblé à la main")}</div><div class="chips" style="margin-top:8px">${s.items.map((i) => `<span class="chip txt">${esc(meta.items[i]?.name)}<button data-item="${i}" aria-label="Retirer">−</button></span>`).join("")}</div></section>
   <section><h2>Augments</h2>${finder("augment", "Nom de l'augment choisi")}<div class="chips" style="margin-top:8px">${s.augments.map((a) => `<span class="chip txt">${esc(meta.augments[a]?.name)}<button data-aug="${a}" aria-label="Retirer">−</button></span>`).join("")}</div></section>
@@ -161,11 +167,12 @@ async function act(a: string) {
   else if (a === "autoz") { send({ type: "zones", zones: null, displayId: "" }); calMsg = ""; draw(); }
 }
 document.addEventListener("click", (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tab],[data-act],[data-pin],[data-sel],[data-buy],[data-own],[data-part],[data-item],[data-aug],[data-pick],[data-del],[data-shot],[data-zone]"); if (!b) return;
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tab],[data-act],[data-pin],[data-sel],[data-buy],[data-here],[data-own],[data-part],[data-item],[data-aug],[data-pick],[data-del],[data-shot],[data-zone]"); if (!b) return;
   const d = b.dataset;
   if (d.tab) void go(d.tab); else if (d.act) void act(d.act);
   else if (d.pin) send({ type: "pin", id: v.state.pinned === d.pin ? null : d.pin });
   else if (d.sel) { sel = d.sel; draw(); } else if (d.buy) send({ type: "buy", slot: Number(d.buy) });
+  else if (d.here) send({ type: "onBoard", id: d.here });
   else if (d.own) send({ type: "own", id: d.own, delta: Number(d.d) }); else if (d.part) send({ type: "component", id: d.part, delta: 1 });
   else if (d.item) send({ type: "item", id: d.item, delta: -1 }); else if (d.aug) send({ type: "augment", id: d.aug, on: false });
   else if (d.pick) pick(d.pick, d.id!); else if (d.del) { send({ type: "deleteGame", id: d.del }); void go("analyse"); }

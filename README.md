@@ -45,7 +45,8 @@ Les noms s'affichent comme dans le jeu en anglais ou en français, au choix. La 
 
 | Lu à l'écran | À saisir en un clic |
 |---|---|
-| Boutique, or, niveau, round, traits | Champions reçus d'une box ou d'un orbe |
+| Boutique, or, niveau, round, traits | Champions gardés au banc : drops, box, orbes |
+| Champions posés, avec leurs étoiles quand c'est sûr | Le bon champion quand deux équipes donnent les mêmes traits |
 | Achats (la case se vide et l'or baisse du bon montant) | Ventes, augments |
 | Composants et objets, portés ou au banc, entre les combats | Emblèmes et objets propres au set : à nommer une fois |
 
@@ -57,6 +58,11 @@ Pendant un gros roll, un achat suivi d'un roll immédiat peut être manqué : co
 Ces chiffres sont optimistes : MetaTFT ne publie que les débuts de partie les plus joués de chaque compo.
 La lecture d'écran a été réglée sur deux vraies captures du Set 19 (1920 x 1080, client anglais), puis mesurée sur des
 imitations de l'interface. Les autres résolutions supposent que l'interface suit la hauteur de la fenêtre.
+
+Les champions posés ne sont pas reconnus à leur apparence : ils sont déduits. Le panneau donne le nombre exact de chaque
+trait, et très peu d'équipes donnent ces nombres. Les cas proches sont départagés par les achats vus, les étoiles, les
+objets et ce qui se joue. Quelques champions ont les mêmes traits (Taric et Zac, Kayn et Yone, Elise et Shyvana) ou un seul
+d'écart (Lillia et Leona) : si le doute reste, l'appli pose la question. `npm run fiabilite-board` mesure tout ça.
 
 Les objets sont reconnus en comparant chaque case aux icônes publiées par CommunityDragon, réduites dans
 `data/icones.json` (`npm run maj-icones` pour les régénérer). Sur la vraie capture du 6-2, les 14 objets portés sont justes.
