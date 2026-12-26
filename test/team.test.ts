@@ -45,6 +45,17 @@ describe("champions du board", () => {
   });
 });
 
+// Vraie partie au 2-3 : neuf lignes, « 1+ » dessous (Rock), et Collab porté par Yunara cette fois-ci.
+const T23 = ["Amumu", "Ekko", "Kennen", "Olaf", "Yunara"], P23: Record<string, number> = (() => { const t = traitsOf(T23); delete t[Object.values(meta.traits).find((x) => x.alt === "Rock")!.id]; return { ...t, DA_Collab19: 1 }; })();
+describe("vraie partie au 2-3", () => {
+  const at = (o: Partial<GameState> = {}) => readTeam(state({ round: "2-3", level: 5, traits: P23, hidden: 1, over: true, ...o }), null, meta, model);
+  it("trouve les 5 champions malgré Collab et la ligne cachée", () => { expect(names(at()!.team)).toEqual(T23); });
+  it("Collab ne fait pas croire à Sona, et un champion à 5 or n'est pas inventé au niveau 4", () => {
+    const pick = (...n: string[]) => Object.fromEntries(n.map((x) => [Object.values(meta.traits).find((t) => t.alt === x)!.id, 1]));
+    for (const hidden of [null, 0, 3]) { const r = at({ level: 4, traits: pick("Collab", "Heartsteel", "Pentakill"), hidden, over: false }); expect(r ? names(r.team).filter((n) => ["Sona", "Aphelios", "Mordekaiser"].includes(n)) : []).toEqual([]); }
+  });
+});
+
 describe("champions aux mêmes traits", () => {
   const p = (star: number, ...items: string[]) => ({ star, items }), of = (ns: string[], miss?: string) => { const t = traitsOf(ns); if (miss) delete t[Object.values(meta.traits).find((x) => x.alt === miss)!.id]; return t; };
   const read = (ns: string[], pieces: ReturnType<typeof p>[] | null, o: Partial<GameState> = {}, miss?: string) => { const r = readTeam(state({ round: "4-2", level: ns.length, traits: of(ns, miss), ...o }), pieces, meta, model)!; return { best: names(r.deduced.best), sure: names(r.team), maybe: names(r.deduced.units.filter((u) => u.p < 0.85 && u.p >= 0.1).map((u) => u.id)) }; };
@@ -75,8 +86,17 @@ describe("suivi du board", () => {
   const twice = (t: Team, st: GameState, x: Field, n = 2) => { for (let i = 0; i < n; i++) t.apply(st, x); };
   const A = ["Viego", "Kayn", "Gnar", "Olaf"], early = (ns: string[], o: Partial<GameState> = {}) => state({ round: "2-3", level: 4, traits: traitsOf(ns), ...o });
   it("un board d'adversaire regardé un instant ne remplace pas le tien", () => {
-    const st = at62(), t = new Team(meta, model); twice(t, st, { pieces: board.pieces, bench: 4 }); const mine = JSON.stringify(st.board);
+    const st = at62(), t = new Team(meta, model); twice(t, st, { pieces: board.pieces, bench: 4 }, 15); const mine = JSON.stringify(st.board);
     st.traits = traitsOf(["Kai'Sa", "Leona", "Evelynn", "Ahri", "Lillia", "Neeko", "Gragas", "Akali"]); twice(t, st, f(8), 10); expect(JSON.stringify(st.board)).toBe(mine);
+  });
+  it("une équipe fausse aperçue un instant cède vite la place à la bonne", () => {
+    const st = state({ round: "2-1", level: 3, traits: traitsOf(["Katarina", "Nasus", "Samira"]) }), t = new Team(meta, model); twice(t, st, { pieces: null, bench: 1 }, 3); expect(st.board.length).toBe(3);
+    st.level = 5; st.round = "2-3"; st.traits = P23; st.hidden = 1; st.over = true; twice(t, st, { pieces: null, bench: 1 }, 8);
+    expect(names(st.board.map((b) => b.id))).toEqual(T23); expect(names(Object.keys(st.owned))).toEqual(T23);
+  });
+  it("traits devenus illisibles : l'ancienne équipe s'efface au lieu de rester fausse", () => {
+    const st = early(A), t = new Team(meta, model); twice(t, st, f(4), 5); expect(st.board.length).toBe(4);
+    st.level = 7; st.traits = { DA_Arcanist19: 2, DA_Encore19: 2 }; st.hidden = 6; twice(t, st, { pieces: null, bench: 1 }, 14); expect(st.board).toEqual([]); expect(st.owned[unit("Gnar")]).toBeUndefined();
   });
   it("banc vide : un champion acheté qui n'est plus nulle part a été vendu", () => {
     const st = early(A, { owned: { [unit("Zoe")]: 1 } }), t = new Team(meta, model); twice(t, st, f(4, 1), 8); expect(st.owned[unit("Zoe")]).toBe(1);

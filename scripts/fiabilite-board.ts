@@ -3,22 +3,27 @@ import { readFileSync } from "node:fs";
 import { deduce } from "../src/core/board";
 import { SHOP_ODDS } from "../src/core/rules";
 import { buildModel } from "../src/core/score";
+import { sureAt } from "../src/core/team";
 import type { Meta } from "../src/core/types";
 const meta: Meta = JSON.parse(readFileSync("data/meta.json", "utf8")); let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const cases = meta.comps.flatMap((c) => [[c.early, 0], [c.boards, 1]].flatMap(([b, late]) => Object.entries(b as typeof c.boards).flatMap(([lvl, list]) => list.slice(0, 3).map((x) => ({ comp: c, lvl: Number(lvl), late: late as number, units: x.units })))));
 /** Champions qu'un autre peut remplacer sans changer les traits, ou en ne changeant qu'un trait : Taric et Zac, Lillia et Leona. */
 const near = (a: string[], b: string[]) => a.every((t) => b.includes(t)) && b.length - a.length <= 1, all = Object.values(meta.units).filter((u) => u.traits.length);
 const twins = new Set(all.filter((u) => all.some((x) => x !== u && (near(u.traits, x.traits) || near(x.traits, u.traits)))).map((u) => u.id));
-const run = (name: string, f: { miss?: boolean; rows?: boolean; size?: boolean; own?: number; random?: boolean }) => {
+const collab = Object.values(meta.traits).find((t) => t.varies)?.id, first = (t: string) => meta.traits[t]!.min ?? 3;
+const run = (name: string, f: { more?: boolean; miss?: boolean; rows?: boolean; size?: boolean; own?: number; random?: boolean }) => {
   const by: Record<string, number[]> = {}, tw = [0, 0, 0]; let ms = 0, max = 0;
   for (const k of f.random ? random : cases) {
     if ((!f.random && rnd() > 0.35) || k.units.some((u) => !meta.units[u])) continue;
     const traits: Record<string, number> = {}; for (const u of new Set(k.units)) for (const t of meta.units[u]!.traits) traits[t] = (traits[t] ?? 0) + 1;
+    // Collab tombe au hasard sur un ou deux champions, puis le panneau n'affiche que neuf lignes : les actifs, puis les plus avancés.
+    if (f.more && collab) traits[collab] = 1 + Math.floor(rnd() * 2);
+    let over = 0; if (f.more) { const on = Object.keys(traits).filter((t) => traits[t]! >= first(t)), off = Object.keys(traits).filter((t) => !on.includes(t)).sort((a, b) => traits[b]! / first(b) - traits[a]! / first(a) || meta.traits[a]!.alt.localeCompare(meta.traits[b]!.alt)); for (const t of [...on, ...off].slice(9)) { delete traits[t]; over++; } }
     const before = Object.keys(traits).length;
     if (f.miss) { const ones = Object.keys(traits).filter((t) => traits[t] === 1); if (ones.length) delete traits[ones[Math.floor(rnd() * ones.length)]!]; }
     const m = { ...meta, comps: meta.comps.filter((c) => c !== k.comp) }, owned = Object.fromEntries(k.units.filter(() => rnd() < (f.own ?? 0)).map((u) => [u, 1]));
-    const model = buildModel(m.comps), t0 = performance.now(), d = deduce({ traits, hidden: f.rows ? Number(!!f.miss && Object.keys(traits).length < before) : null, size: f.size === false ? null : new Set(k.units).size, level: k.lvl, owned }, m, model, k.late), dt = performance.now() - t0; ms += dt; max = Math.max(max, dt);
-    const r = (by[k.lvl] ??= [0, 0, 0, 0, 0, 0]), truth = new Set(k.units), sure = d?.units.filter((u) => u.p >= 0.85) ?? [];
+    const model = buildModel(m.comps), t0 = performance.now(), d = deduce({ traits, over: over > 0, hidden: f.more ? over : f.rows ? Number(!!f.miss && Object.keys(traits).length < before) : null, size: f.size === false ? null : new Set(k.units).size, level: k.lvl, owned }, m, model, k.late), dt = performance.now() - t0; ms += dt; max = Math.max(max, dt);
+    const r = (by[k.lvl] ??= [0, 0, 0, 0, 0, 0]), truth = new Set(k.units), sure = d?.units.filter((u) => u.p >= sureAt(f.more ? over : null)) ?? [];
     for (const u of truth) if (twins.has(u)) tw[0]!++; for (const u of sure) if (twins.has(u.id)) { tw[1]!++; tw[2]! += Number(truth.has(u.id)); }
     r[0]!++; r[1]! += Number(d?.best.join() === [...truth].sort().join()); r[2]! += truth.size; r[3]! += sure.filter((u) => truth.has(u.id)).length; r[4]! += sure.length; r[5]! += Number(d?.exact === 1);
   }
@@ -48,3 +53,6 @@ if (!which || which === "g") run("Boards improvisés, un trait inactif non lu", 
 if (!which || which === "h") run("Boards improvisés, lignes comptées, tout est lu", { random: true, rows: true });
 if (!which || which === "i") run("Boards improvisés, lignes comptées, un trait inactif non lu", { random: true, miss: true, rows: true });
 if (!which || which === "j") run("Lignes comptées, un trait inactif non lu", { miss: true, rows: true });
+if (!which || which === "k") run("Boards joués, Collab au hasard, neuf lignes affichées puis « N+ »", { more: true });
+if (!which || which === "l") run("Boards improvisés, Collab au hasard, neuf lignes affichées puis « N+ »", { random: true, more: true });
+if (!which || which === "m") run("Boards improvisés, Collab, neuf lignes, 80 % des achats vus", { random: true, more: true, own: 0.8 });

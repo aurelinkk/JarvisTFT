@@ -34,7 +34,7 @@ let scanOn = false, scanStatus = "Arrêtée", dataStatus = "", overlayVisible = 
 function loadMeta(): Meta {
   const bundled = JSON.parse(readFileSync(join(app.getAppPath(), "data", "meta.json"), "utf8")) as Meta;
   const local = existsSync(file("meta.json")) ? load<Meta | null>("meta.json", null) : null;
-  return local && local.format === 2 && checkMeta(local).length === 0 && local.fetchedAt > bundled.fetchedAt ? local : bundled;
+  return local && local.format === 3 && checkMeta(local).length === 0 && local.fetchedAt > bundled.fetchedAt ? local : bundled;
 }
 const loadIcons = () => new Icons(JSON.parse(readFileSync(join(app.getAppPath(), "data", "icones.json"), "utf8")) as IconFile, learned);
 const view = (): View => ({
@@ -109,7 +109,7 @@ async function check(displayId: string, z: Zones): Promise<Check> {
     for (const [i, s] of (board?.strips ?? []).entries()) rows.push({ key: `items${i}`, label: `Champion équipé ${i + 1}`, image: png({ x: auto.board.x + s.x / W, y: auto.board.y + s.y / H, w: s.w / W, h: s.h / H }), raw: s.slots.map((x) => `${Math.round(x.score * 100)} %`).join(", "), value: s.slots.map((x) => name(x.id)).join(", ") });
   }
   if (auto && f.traits) {
-    const st = { ...emptyState(), round: f.round ?? "4-1", level: f.level ?? 8, traits: f.traits, hidden: f.traitRows ? Math.max(0, f.traitRows - Object.keys(f.traits).length) : null }, r = readTeam(st, board && !board.partial ? board.pieces : null, m, buildModel(m.comps));
+    const st = { ...emptyState(), round: f.round ?? "4-1", level: f.level ?? 8, traits: f.traits, hidden: f.traitRows ? Math.max(0, f.traitRows - Object.keys(f.traits).length) : null, over: !!f.traitMore && f.traitRows === Object.keys(f.traits).length + f.traitMore }, r = readTeam(st, board && !board.partial ? board.pieces : null, m, buildModel(m.comps));
     const value = r?.deduced.best.map((id) => { const p = r.stars?.get(id), i = p ? p.indexOf(Math.max(...p)) : -1; return `${m.units[id]!.name}${p && p[i]! >= 0.8 ? ` ${"★".repeat(i + 1)}` : ""}`; }).join(", ");
     rows.push({ key: "team", label: "Champions posés", image: png(auto.traits[0]![0]!.wide), raw: r ? `${r.deduced.exact} équipe${r.deduced.exact > 1 ? "s" : ""} avec ces traits, sûr à ${Math.round(r.deduced.p * 100)} %` : "", value: value ?? "?" });
   }

@@ -45,7 +45,12 @@ export function buildMeta(lookup: Any, lookupEn: Any, compsData: Any, details: R
   const augments: Record<string, Augment> = {};
   for (const a of list(lookup.augments)) if (a.name) augments[a.apiName] = { id: a.apiName, name: a.name, alt: en.get(a.apiName) ?? a.name, traits: a.associatedTraits ?? [] };
   const traits: Record<string, Trait> = {};
-  for (const t of list(lookup.traits)) if (t.name) traits[t.apiName] = { id: t.apiName, name: t.name, alt: en.get(t.apiName) ?? t.name };
+  const said = new Map(list(lookupEn.traits).map((t) => [t.apiName, `${t.desc ?? ""} ${t.postTierDesc ?? ""}`]));
+  for (const t of list(lookup.traits)) if (t.name) {
+    // Un palier à 1 n'est sûr que pour les traits propres à un champion ; ailleurs c'est une variante cachée.
+    const tiers = list(t.effects).map((e) => Number(e.minUnits)).filter((n) => n > (t.type === "unique" ? 0 : 1)), min = tiers.length ? Math.min(...tiers) : undefined;
+    traits[t.apiName] = { id: t.apiName, name: t.name, alt: en.get(t.apiName) ?? t.name, ...(min ? { min } : {}), ...(/each game a different/i.test(said.get(t.apiName) ?? "") ? { varies: true } : {}) };
+  }
 
   const ids = (s: string, sep: RegExp) => [...new Set(s.split(sep).map((x) => canon[x.trim()]).filter((x): x is string => !!x))];
   const boards = (raw: Any, key: string, max: number): Record<string, Board[]> => {
@@ -111,7 +116,7 @@ export function buildMeta(lookup: Any, lookupEn: Any, compsData: Any, details: R
     });
   }
   comps.sort((a, b) => a.avg - b.avg);
-  return { format: 2, lang: "fr", set: data.tft_set, updatedAt: compsData.updated ?? now, fetchedAt: now, units, items, augments, traits, comps };
+  return { format: 3, lang: "fr", set: data.tft_set, updatedAt: compsData.updated ?? now, fetchedAt: now, units, items, augments, traits, comps };
 }
 const styleName = (s: string | undefined) => { const m = /^lvl (\d+)$/.exec(s ?? ""); return m ? `Reroll niv. ${m[1]}` : s ?? "Standard"; };
 const round = (x: number, n: number) => Math.round(x * 10 ** n) / 10 ** n;

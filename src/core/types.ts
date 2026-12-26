@@ -3,7 +3,11 @@ export type Lang = "fr" | "en";
 export interface Unit { id: string; name: string; alt: string; cost: number; traits: string[] }
 export interface Item { id: string; name: string; alt: string; recipe: string[] }
 export interface Augment { id: string; name: string; alt: string; traits: string[] }
-export interface Trait { id: string; name: string; alt: string }
+export interface Trait { id: string; name: string; alt: string;
+  /** Premier palier. Un trait affiché en gris a forcément moins de champions que ça. */
+  min?: number;
+  /** Donné à des champions différents à chaque partie (Collab) : ne dit rien des champions posés. */
+  varies?: boolean }
 
 export interface CompUnit {
   id: string;
@@ -39,7 +43,7 @@ export interface Comp {
   cells: Record<string, number>;
 }
 export interface Meta {
-  format: 2;
+  format: 3;
   lang: Lang;
   set: string;
   updatedAt: number;
@@ -71,10 +75,12 @@ export interface GameState {
   traits: Record<string, number>;
   /** Lignes de trait présentes à l'écran mais illisibles. null : on ne sait pas. */
   hidden: number | null;
+  /** Toutes sont sous le « N+ » du panneau. */
+  over: boolean;
   /** Compo épinglée par le joueur. */
   pinned: string | null;
 }
 export const emptyState = (): GameState => ({
   round: "1-1", level: 1, gold: 0, owned: {}, board: [], maybe: [], shop: [null, null, null, null, null],
-  components: [], items: [], augments: [], traits: {}, hidden: null, pinned: null,
+  components: [], items: [], augments: [], traits: {}, hidden: null, over: false, pinned: null,
 });

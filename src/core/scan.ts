@@ -86,6 +86,23 @@ export function contrast(p: Pixels): number {
   return at(0.99) - at(0.3);
 }
 
+/**
+ * Ne garde que les traits fins plus clairs que ce qui les entoure : les lettres. Le panneau de traits est transparent et
+ * certaines arènes sont très claires, donc un seuil unique pour tout l'extrait ne sépare pas le texte gris du décor.
+ */
+export function strokes(p: Pixels, k = 1): Pixels {
+  const { width: W, height: H, data: d } = p, r = Math.max(2, Math.round(3 * k)), g = new Float32Array(W * H), out = new Uint8Array(W * H * 4);
+  for (let i = 0; i < W * H; i++) g[i] = (ink(d, i) + (d[i * 4]! + 2 * d[i * 4 + 1]! + d[i * 4 + 2]!) / 4) / 2;
+  const pass = (a: Float32Array, dx: number, dy: number, low: boolean) => {
+    const o = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = a[y * W + x]!; for (let j = -r; j <= r; j++) { const q = a[Math.min(H - 1, Math.max(0, y + j * dy)) * W + Math.min(W - 1, Math.max(0, x + j * dx))]!; if (low ? q < v : q > v) v = q; } o[y * W + x] = v; }
+    return o;
+  };
+  const back = pass(pass(pass(pass(g, 1, 0, true), 0, 1, true), 1, 0, false), 0, 1, false);
+  for (let i = 0; i < W * H; i++) { out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = Math.min(255, Math.max(0, (g[i]! - back[i]!) * 2.5)); out[i * 4 + 3] = 255; }
+  return { data: out, width: W, height: H };
+}
+
 /** Prépare un extrait pour l'OCR : agrandi 3 fois, texte noir sur fond blanc, en BMP 8 bits. */
 export function toOcrImage(p: Pixels, scale = 3, pad = 12): Uint8Array {
   const { width: w, height: h, data } = p, gray = new Float32Array(w * h), hist = new Array<number>(256).fill(0);
@@ -140,15 +157,42 @@ export const parseTrait = (t: string, meta: Meta): string | null => {
 
 const HEX = Array.from({ length: 6 }, (_, i) => [Math.cos(Math.PI / 2 + (Math.PI / 3) * i), -Math.sin(Math.PI / 2 + (Math.PI / 3) * i)] as const);
 const EDGE = HEX.flatMap((a, i) => { const b = HEX[(i + 1) % 6]!; return Array.from({ length: 7 }, (_, j) => { const t = 0.12 + (0.76 * j) / 6; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as const; }); });
+/** Clarté en un point quelconque de l'extrait. */
+const lum = (p: Pixels) => {
+  const { data: d, width: W, height: H } = p, r = p.bgr ? 2 : 0;
+  const at = (x: number, y: number) => { const o = (Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))) * 4; return d[o + r]! * 0.299 + d[o + 1]! * 0.587 + d[o + 2 - r]! * 0.114; };
+  return (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j; return at(i, j) * (1 - a) * (1 - b) + at(i + 1, j) * a * (1 - b) + at(i, j + 1) * (1 - a) * b + at(i + 1, j + 1) * a * b; };
+};
 /** Présence d'un hexagone au centre de l'extrait, de 0 à 1 : un bord clair entouré d'un contour noir, sur tout le tour. */
 export function hexagon(p: Pixels): number {
-  const k = p.width / 56, { data: d, width: W, height: H } = p, r = p.bgr ? 2 : 0;
-  const L = (x: number, y: number) => { x = Math.min(W - 1.001, Math.max(0, x)); y = Math.min(H - 1.001, Math.max(0, y)); const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, g = (u: number, v: number) => { const o = (Math.min(H - 1, v) * W + Math.min(W - 1, u)) * 4; return d[o + r]! * 0.299 + d[o + 1]! * 0.587 + d[o + 2 - r]! * 0.114; }; return g(i, j) * (1 - a) * (1 - b) + g(i + 1, j) * a * (1 - b) + g(i, j + 1) * (1 - a) * b + g(i + 1, j + 1) * a * b; };
-  let best = 0;
+  const k = p.width / 56, L = lum(p); let best = 0;
   for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (const R of [16, 17, 18]) {
-    const cx = W / 2 + dx * k, cy = H / 2 + dy * k; let n = 0;
+    const cx = p.width / 2 + dx * k, cy = p.height / 2 + dy * k; let n = 0;
     for (const [ex, ey] of EDGE) { const inn = L(cx + ex * R * k, cy + ey * R * k), out = L(cx + ex * (R + 4) * k, cy + ey * (R + 4) * k); if (out < 45 && inn > out * 1.25 + 8) n++; }
     best = Math.max(best, n / EDGE.length); if (best === 1) return 1;
   }
   return best;
 }
+
+const SPAN = Array.from({ length: 20 }, (_, i) => (i - 9.5) * 1.15), INNER = SPAN.flatMap((y) => SPAN.map((x) => [x, y] as const)).filter(([x, y]) => Math.abs(x) <= 12 && Math.abs(y) + Math.abs(x) * 0.55 <= 13.5);
+/** Dessin de l'icône d'un trait. Son fond est opaque : clair si le trait est actif, presque noir sinon, quelle que soit l'arène. */
+export function traitIcon(p: Pixels): { active: boolean; v: Float32Array } {
+  const k = p.width / 56, L = lum(p), cx = p.width / 2, cy = p.height / 2, v = Float32Array.from(INNER, ([x, y]) => L(cx + x * k, cy + y * k));
+  const ring = Array.from({ length: 24 }, (_, i) => L(cx + 14.5 * k * Math.cos((i * Math.PI) / 12), cy + 14.5 * k * Math.sin((i * Math.PI) / 12))).sort((a, b) => a - b);
+  const m = v.reduce((s, x) => s + x, 0) / v.length; let n = 0; for (let i = 0; i < v.length; i++) { v[i]! -= m; n += v[i]! ** 2; }
+  n = Math.sqrt(n) || 1; for (let i = 0; i < v.length; i++) v[i]! /= n;
+  return { active: ring[12]! > 62, v };
+}
+/** Ressemblance de deux icônes : 1 si identiques. */
+export const alike = (a: Float32Array, b: Float32Array): number => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!; return s; };
+/**
+ * Nombre d'un trait grisé, écrit « 1 / 3 ». Les chiffres sont minuscules, mais sous le premier palier il y a peu de choix :
+ * toujours 1 si le palier est à 2. null si on ne peut pas trancher.
+ */
+export function idleCount(t: string, min: number | undefined): number | null {
+  if (min === 2) return 1;
+  const c = /^[^0-9lI|\[!]*([0-9lI|\[!])/.exec(t)?.[1], n = c === undefined ? NaN : /[lI|\[!]/.test(c) ? 1 : Number(c);
+  return n >= 1 && n < (min ?? 6) ? n : null;
+}
+/** « 2+ » sous la dernière ligne : autant de traits que le panneau n'a pas la place de montrer. */
+export const parseMore = (t: string): number => { const n = Number(/([1-9])\s*[+t]/.exec(t.replace(/^[lI|]/, "1"))?.[1] ?? 0); return n; };

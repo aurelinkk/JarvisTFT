@@ -14,6 +14,7 @@ const find = (img: PNG, top = band(img)) => findPlace(places(img.height, top), (
 const read = async (img: PNG) => { const p = (await find(img)) ?? { top: 0, bottom: 0 }, { rows, ...f } = await ocr.read(cropper(img), autoZones(img.width, img.height, p.top, p.bottom), meta, {}); return f; };
 
 describe("lecture d'écran", () => {
+  // L'image n° 1 affiche aussi 5 EDM (deux champions l'ont) et 2 Rock actifs (palier à 3) : impossibles, donc écartés.
   for (const t of truth) it(`${t.f} : tout est lu, zones trouvées automatiquement`, async () => {
     const { traitRows: _, ...f } = await read(png(t.f));
     expect(f).toEqual({ round: t.round, level: t.level, gold: t.gold, shop: t.shop, traits: t.traits });
@@ -31,6 +32,13 @@ describe("lecture d'écran", () => {
     const img = png("vraie-capture-6-2.png"), f = await read(img);
     expect(band(img)).toBeGreaterThan(26); expect([f.round, f.level, f.gold]).toEqual(["6-2", 8, 13]);
     expect(f.traits).toEqual({ DA_Juggernaut19: 4, DA_OceanSong19: 4, DA_Choreographer19: 2, [trait("Hyperpop")]: 2, DA_Swiftstriker19: 2, DA_Arcanist19: 2, DA_IonicSpark19: 1, DA_Pentakill19: 1 });
+  }, 20000);
+  // Arène très claire derrière le panneau, neuf lignes et un « 1+ », pendant un combat.
+  it("vraie capture au 2-3 : les 9 traits et le « 1+ » sur une arène claire", async () => {
+    const f = await read(png("vraie-capture-2-3.png")); expect([f.round, f.level, f.gold]).toEqual(["2-3", 5, 0]);
+    expect(f.shop).toEqual(["DA_Elise19", "DA_Karthus19", "DA_Swain19", "DA_Yunara19", "DA_Lillia19"]);
+    expect(f.traits).toEqual({ DA_Amumu19_UniqueTrait: 1, DA_Juggernaut19: 2, DA_TrueDamage19: 2, DA_Bodyguard19: 1, DA_Prodigy19: 1, DA_Swiftstriker19: 1, DA_Collab19: 1, DA_IonicSpark19: 1, DA_Pentakill19: 1 });
+    expect([f.traitRows, f.traitMore]).toEqual([10, 1]);
   }, 20000);
   it("retrouve le jeu même si la barre de titre n'est pas reconnue", async () => {
     const p = await find(png("vraie-capture-6-2.png"), 0); expect(Math.abs(p!.top - 30)).toBeLessThan(3); expect(p!.bottom).toBe(0);

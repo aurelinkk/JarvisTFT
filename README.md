@@ -64,6 +64,11 @@ trait, et très peu d'équipes donnent ces nombres. Les cas proches sont départ
 objets et ce qui se joue. Quelques champions ont les mêmes traits (Taric et Zac, Kayn et Yone, Elise et Shyvana) ou un seul
 d'écart (Lillia et Leona) : si le doute reste, l'appli pose la question. `npm run fiabilite-board` mesure tout ça.
 
+Le panneau de traits est transparent : sur une arène claire, le texte gris se confond avec le décor. L'appli isole donc les
+lettres de ce qui les entoure, compare les chiffres à ceux du jeu et retient l'icône d'un trait une fois son nom lu. Au-delà
+de neuf traits, le jeu affiche « 1+ » : ces lignes cachées sont comptées. Collab change de champions à chaque partie, il n'est
+donc jamais utilisé pour deviner l'équipe. Quand trop de lignes manquent, l'appli préfère ne rien afficher.
+
 Les objets sont reconnus en comparant chaque case aux icônes publiées par CommunityDragon, réduites dans
 `data/icones.json` (`npm run maj-icones` pour les régénérer). Sur la vraie capture du 6-2, les 14 objets portés sont justes.
 Une icône absente de ces fichiers est montrée au joueur, qui la nomme : elle est ensuite reconnue sur son ordinateur.
